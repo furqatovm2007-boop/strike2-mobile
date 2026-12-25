@@ -20,6 +20,8 @@ type FpKey = `${(typeof FP_WEAPONS)[number]}_fp`;
 export const MODEL_FILES = {
   soldier_ct: 'soldier_ct.glb',
   soldier_t: 'soldier_t.glb',
+  /** Blocky character (head mesh + face UVs); bodies and outfits are built in code. */
+  soldier_noob: 'soldier_noob.glb',
   ...(Object.fromEntries(FP_WEAPONS.map(w => [`${w}_fp`, `${w}_fp.glb`])) as Record<FpKey, string>),
 };
 

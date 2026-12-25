@@ -66,13 +66,13 @@ function makeMuzzleFlashGroup(): THREE.Group {
   return grp;
 }
 
-function box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0) {
+export function box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z);
   return m;
 }
 
-function cyl(rt: number, rb: number, h: number, mat: THREE.Material, seg = 10) {
+export function cyl(rt: number, rb: number, h: number, mat: THREE.Material, seg = 10) {
   return new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
 }
 
@@ -325,7 +325,7 @@ function buildCTHead(
 }
 
 /** Multi-part 3rd-person rifle facing +Z (T = AK-47, CT = suppressed M4A1-S). */
-function buildThirdPersonRifle(team: 'ct' | 't'): { group: THREE.Group; muzzle: THREE.Object3D; flash: THREE.Group } {
+export function buildThirdPersonRifle(team: 'ct' | 't'): { group: THREE.Group; muzzle: THREE.Object3D; flash: THREE.Group } {
   const g = new THREE.Group();
   const isCT = team === 'ct';
 
@@ -387,65 +387,26 @@ function buildThirdPersonRifle(team: 'ct' | 't'): { group: THREE.Group; muzzle: 
  * facing +Z with detailed face/headgear, two-handed 3D rifle, separate Head (4x), Body (1x),
  * and Limb (0.75x) hitboxes, and live velocity-driven procedural animations.
  */
-export function createTacticalSoldier(team: 'ct' | 't', variant = 0): TacticalSoldier {
-  const root = new THREE.Group();
-  const hitMeshes: THREE.Mesh[] = [];
+/** What a soldier body provides to the shared animation code. */
+export interface SoldierBody {
+  joints: SoldierJoints;
+  leftLeg: { hip: THREE.Group; knee: THREE.Group };
+  rightLeg: { hip: THREE.Group; knee: THREE.Group };
+  rifleObj: { group: THREE.Group; muzzle: THREE.Object3D; flash: THREE.Group };
+  /** Standing pelvis height (m). */
+  pelvisY: number;
+  /** Rest position of the weapon pivot in torso space. */
+  weaponRest: [number, number, number];
+  applyWeaponStance: (recoil: number, breath: number) => void;
+}
 
-  const tagHit = (mesh: THREE.Mesh, zone: HitZone) => {
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.userData.hitZone = zone;
-    hitMeshes.push(mesh);
-    return mesh;
-  };
-
-  // Optional external .glb override via AssetLoader
-  const gltf = AssetLoader.getCached(team === 'ct' ? 'soldier_ct' : 'soldier_t');
-  if (gltf) {
-    const anim = AssetLoader.createAnimatedFromGLTF<CharacterClipName>(gltf, {
-      castShadow: true,
-      receiveShadow: true,
-      envIntensity: 1.0,
-    });
-    root.add(anim.root);
-
-    const hitMat = new THREE.MeshBasicMaterial({ visible: false });
-    const headBox = tagHit(new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.30, 0.28), hitMat), 'head');
-    headBox.position.set(0, 1.62, 0);
-    const bodyBox = tagHit(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.30), hitMat), 'body');
-    bodyBox.position.set(0, 1.16, 0);
-    const limbBox = tagHit(new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.85, 0.30), hitMat), 'limb');
-    limbBox.position.set(0, 0.43, 0);
-    root.add(headBox, bodyBox, limbBox);
-
-    const dummy = () => new THREE.Group();
-    const muzzle = AssetLoader.findNode(anim.root, 'muzzle', 'barrel_tip') ?? new THREE.Object3D();
-    if (!muzzle.parent) {
-      muzzle.position.set(0, 1.25, 0.65);
-      root.add(muzzle);
-    }
-
-    const joints: SoldierJoints = {
-      pelvis: dummy(), torso: dummy(), headPivot: dummy(), weaponPivot: dummy(),
-      leftShoulder: dummy(), leftElbow: dummy(), rightShoulder: dummy(), rightElbow: dummy(),
-      leftHip: dummy(), leftKnee: dummy(), rightHip: dummy(), rightKnee: dummy(),
-    };
-    const glbSoldier: TacticalSoldier = {
-      root, anim, hitMeshes, team, joints, muzzle,
-      velocity: new THREE.Vector3(),
-      aimYawOffset: 0,
-      aimPitch: 0,
-      alive: true,
-      triggerShoot: () => { anim.play('Shoot', { loopOnce: true, fade: 0.05 }); },
-      triggerDeath: () => { glbSoldier.alive = false; anim.play('Death', { loopOnce: true, fade: 0.08 }); },
-      respawn: () => { glbSoldier.alive = true; anim.play('Idle', { fade: 0.12 }); },
-      update: (dt: number) => anim.update(dt),
-    };
-    anim.play('Idle');
-    return glbSoldier;
-  }
-
-  // ---- Hierarchical Articulated Procedural Tactical Soldier ----
+/** Classic articulated tactical soldier (boxes with elbows and knees). */
+function buildClassicBody(
+  team: 'ct' | 't',
+  variant: number,
+  root: THREE.Group,
+  tagHit: (m: THREE.Mesh, z: HitZone) => THREE.Mesh,
+): SoldierBody {
   const isCT = team === 'ct';
   const matUniform = new THREE.MeshStandardMaterial({
     color: isCT ? 0x263f5b : (variant % 2 === 0 ? 0x9b825b : 0x6f6853),
@@ -593,6 +554,79 @@ export function createTacticalSoldier(team: 'ct' | 't', variant = 0): TacticalSo
   };
   applyWeaponStance(0, 0);
 
+  return { joints, leftLeg, rightLeg, rifleObj, pelvisY: 0.88, weaponRest: [-0.07, 0.26, 0.26], applyWeaponStance };
+}
+
+/** Registered by BlockySoldier.ts (avoids a circular import). */
+let blockyBuilder: ((team: 'ct' | 't', variant: number, root: THREE.Group, tagHit: (m: THREE.Mesh, z: HitZone) => THREE.Mesh) => SoldierBody) | null = null;
+export function registerBlockyBuilder(fn: NonNullable<typeof blockyBuilder>) { blockyBuilder = fn; }
+
+export function createTacticalSoldier(team: 'ct' | 't', variant = 0): TacticalSoldier {
+  const root = new THREE.Group();
+  const hitMeshes: THREE.Mesh[] = [];
+
+  const tagHit = (mesh: THREE.Mesh, zone: HitZone) => {
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.hitZone = zone;
+    hitMeshes.push(mesh);
+    return mesh;
+  };
+
+  // Optional external .glb override via AssetLoader
+  const gltf = AssetLoader.getCached(team === 'ct' ? 'soldier_ct' : 'soldier_t');
+  if (gltf) {
+    const anim = AssetLoader.createAnimatedFromGLTF<CharacterClipName>(gltf, {
+      castShadow: true,
+      receiveShadow: true,
+      envIntensity: 1.0,
+    });
+    root.add(anim.root);
+
+    const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+    const headBox = tagHit(new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.30, 0.28), hitMat), 'head');
+    headBox.position.set(0, 1.62, 0);
+    const bodyBox = tagHit(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.30), hitMat), 'body');
+    bodyBox.position.set(0, 1.16, 0);
+    const limbBox = tagHit(new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.85, 0.30), hitMat), 'limb');
+    limbBox.position.set(0, 0.43, 0);
+    root.add(headBox, bodyBox, limbBox);
+
+    const dummy = () => new THREE.Group();
+    const muzzle = AssetLoader.findNode(anim.root, 'muzzle', 'barrel_tip') ?? new THREE.Object3D();
+    if (!muzzle.parent) {
+      muzzle.position.set(0, 1.25, 0.65);
+      root.add(muzzle);
+    }
+
+    const joints: SoldierJoints = {
+      pelvis: dummy(), torso: dummy(), headPivot: dummy(), weaponPivot: dummy(),
+      leftShoulder: dummy(), leftElbow: dummy(), rightShoulder: dummy(), rightElbow: dummy(),
+      leftHip: dummy(), leftKnee: dummy(), rightHip: dummy(), rightKnee: dummy(),
+    };
+    const glbSoldier: TacticalSoldier = {
+      root, anim, hitMeshes, team, joints, muzzle,
+      velocity: new THREE.Vector3(),
+      aimYawOffset: 0,
+      aimPitch: 0,
+      alive: true,
+      triggerShoot: () => { anim.play('Shoot', { loopOnce: true, fade: 0.05 }); },
+      triggerDeath: () => { glbSoldier.alive = false; anim.play('Death', { loopOnce: true, fade: 0.08 }); },
+      respawn: () => { glbSoldier.alive = true; anim.play('Idle', { fade: 0.12 }); },
+      update: (dt: number) => anim.update(dt),
+    };
+    anim.play('Idle');
+    return glbSoldier;
+  }
+
+  // ---- Body: blocky (Roblox-style, when the model is loaded) or classic articulated ----
+  const B = (blockyBuilder && AssetLoader.getCached('soldier_noob'))
+    ? blockyBuilder(team, variant, root, tagHit)
+    : buildClassicBody(team, variant, root, tagHit);
+  const { joints, leftLeg, rightLeg, rifleObj, applyWeaponStance } = B;
+  const { pelvis, torso, headPivot, weaponPivot, leftShoulder, leftElbow, rightShoulder, rightElbow } = joints;
+  const [wrx, wry, wrz] = B.weaponRest;
+
   // ---- Live Every-Frame Velocity-Driven Procedural Animation State ----
   const velocity = new THREE.Vector3();
   const prevPos = new THREE.Vector3();
@@ -646,7 +680,7 @@ export function createTacticalSoldier(team: 'ct' | 't', variant = 0): TacticalSo
     smoothedSpeed = 0;
     hasPrevPos = false;
     rifleObj.flash.visible = false;
-    pelvis.position.set(0, 0.88, 0);
+    pelvis.position.set(0, B.pelvisY, 0);
     pelvis.rotation.set(0, 0, 0);
     torso.rotation.set(0, 0, 0);
     headPivot.rotation.set(0, 0, 0);
@@ -690,7 +724,7 @@ export function createTacticalSoldier(team: 'ct' | 't', variant = 0): TacticalSo
       const ease = 1 - Math.pow(1 - deathT, 3); // fast drop, soft settle
       const bounce = deathT > 0.72 ? Math.sin(((deathT - 0.72) / 0.28) * Math.PI) * 0.05 : 0;
 
-      pelvis.position.y = THREE.MathUtils.lerp(0.88, 0.16, ease) + bounce;
+      pelvis.position.y = THREE.MathUtils.lerp(B.pelvisY, 0.16, ease) + bounce;
       pelvis.position.z = fallDir * ease * 0.16;
       pelvis.rotation.x = fallDir * ease * 1.44;
       pelvis.rotation.z = fallSide * ease * 0.34;
@@ -711,9 +745,9 @@ export function createTacticalSoldier(team: 'ct' | 't', variant = 0): TacticalSo
 
       // Drop rifle flat across torso/side along the ground instead of pointing straight up
       weaponPivot.position.set(
-        THREE.MathUtils.lerp(-0.07, -0.32 * fallSide, ease),
-        THREE.MathUtils.lerp(0.26, 0.12, ease),
-        THREE.MathUtils.lerp(0.26, 0.04, ease),
+        THREE.MathUtils.lerp(wrx, -0.32 * fallSide, ease),
+        THREE.MathUtils.lerp(wry, 0.12, ease),
+        THREE.MathUtils.lerp(wrz, 0.04, ease),
       );
       weaponPivot.rotation.set(
         fallDir * -1.35 * ease,
@@ -744,7 +778,7 @@ export function createTacticalSoldier(team: 'ct' | 't', variant = 0): TacticalSo
     const lKneeFlex = 0.18 + Math.max(0, Math.sin(walkPhase + 0.72)) * (0.68 + runAmt * 0.34) * moveAmt;
     const rKneeFlex = 0.18 + Math.max(0, Math.sin(walkPhase + Math.PI + 0.72)) * (0.68 + runAmt * 0.34) * moveAmt;
 
-    const targetPelvisY = 0.86 - runAmt * 0.03 + Math.abs(Math.cos(walkPhase)) * 0.048 * moveAmt + breath * 0.008 * (1 - moveAmt);
+    const targetPelvisY = B.pelvisY - 0.02 - runAmt * 0.03 + Math.abs(Math.cos(walkPhase)) * 0.048 * moveAmt + breath * 0.008 * (1 - moveAmt);
     pelvis.position.y = THREE.MathUtils.lerp(pelvis.position.y, targetPelvisY, Math.min(1, safeDt * 14));
     pelvis.position.z = THREE.MathUtils.lerp(pelvis.position.z, 0, Math.min(1, safeDt * 10));
     pelvis.rotation.set(0, 0, 0);

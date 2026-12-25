@@ -1,6 +1,9 @@
 # Credits
 
 ## 3D models
+- **Characters** (`public/models/soldier_noob.glb`) — "Roblox-Noob" by **Roblox** (https://sketchfab.com/Robloxs),
+  https://sketchfab.com/3d-models/roblox-noob-d5cd875b17d345b78a34d24296af0ceb — **CC BY 4.0**.
+  Changes: only the head mesh is used; bodies, clothing and faces are generated in code.
 - **M4A4** (`public/models/m4a4_fp.glb`) — "M4A4 Counter Strike 2" by **blazitt** (https://sketchfab.com/blazitt),
   https://sketchfab.com/3d-models/m4a4-counter-strike-2-222fd3948aab45eb9d0cbced9c80308a
   Licensed under **CC BY 4.0** (http://creativecommons.org/licenses/by/4.0/).

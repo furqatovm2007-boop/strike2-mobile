@@ -19,6 +19,8 @@ import { MainMenu } from './ui/MainMenu';
 import { PauseMenu } from './ui/PauseMenu';
 import { SettingsMenu } from './ui/SettingsMenu';
 import { LoadoutMenu, type Loadout } from './ui/LoadoutMenu';
+import './characters/BlockySoldier';
+import { createTacticalSoldier } from './characters/ProceduralSoldier';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -165,7 +167,7 @@ enterMenuMode();
 AssetLoader.useRenderer(engine.renderer);
 // Only the characters + the chosen loadout load up front; every other weapon streams in when first given
 applyLoadout();
-const startupKeys = (['soldier_ct', 'soldier_t'] as ModelKey[]).concat(
+const startupKeys = (['soldier_ct', 'soldier_t', 'soldier_noob'] as ModelKey[]).concat(
   [currentLoadout().primary, currentLoadout().secondary, ...KIT].map(w => WEAPON_FP_MODEL_KEY[w]),
 );
 AssetLoader.preloadAll(undefined, startupKeys).then(() => {
@@ -592,5 +594,5 @@ engine.start();
 
 // `?debug` exposes internals for automated browser checks (no effect on normal play)
 if (new URLSearchParams(location.search).has('debug')) {
-  (window as unknown as { __s2: unknown }).__s2 = { viewmodel, engine, player, mapMgr, effects, input, AssetLoader, startMatch, syncWeaponUi, WEAPONS };
+  (window as unknown as { __s2: unknown }).__s2 = { viewmodel, engine, player, mapMgr, effects, input, AssetLoader, startMatch, syncWeaponUi, WEAPONS, createTacticalSoldier };
 }

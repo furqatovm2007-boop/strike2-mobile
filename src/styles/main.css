@@ -227,6 +227,22 @@ html, body, #app {
 }
 .scope-h { left: 0; right: 0; top: 50%; height: 2px; transform: translateY(-50%); }
 .scope-v { top: 0; bottom: 0; left: 50%; width: 2px; transform: translateX(-50%); }
+.scope-dot { display: none; }
+/* Rifle optics (AUG / SG 553 / UMP holo): tinted lens, thin posts, glowing red dot */
+.scope-overlay.reddot .scope-circle {
+  width: min(66vh, 66vw); height: min(66vh, 66vw);
+  border: 10px solid #0d1117;
+  background: radial-gradient(circle at 50% 50%, rgba(120, 170, 255, 0.04) 0%, rgba(40, 70, 110, 0.10) 70%, rgba(10, 14, 20, 0.55) 100%);
+}
+.scope-overlay.reddot .scope-h, .scope-overlay.reddot .scope-v { background: rgba(0, 0, 0, 0.7); }
+.scope-overlay.reddot .scope-h { height: 1px; }
+.scope-overlay.reddot .scope-v { width: 1px; }
+.scope-overlay.reddot .scope-h::after, .scope-overlay.reddot .scope-v::after { content: none; }
+.scope-overlay.reddot .scope-dot {
+  display: block; position: absolute; left: 50%; top: 50%;
+  width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%;
+  background: #ff2a1f; box-shadow: 0 0 6px 2px rgba(255, 40, 30, 0.75);
+}
 
 /* Dynamic Crosshair */
 .crosshair-wrap {

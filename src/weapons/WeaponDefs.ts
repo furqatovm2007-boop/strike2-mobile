@@ -41,6 +41,10 @@ export interface WeaponDef {
   falloff?: number;
   /** Half-width (m) of the strip behind the sight that must be clear when aiming (wider = look over carry handles). */
   adsClearWidth?: number;
+  /** Moves the procedural grip hand (m), e.g. lower on straight-stock shotguns so it stays below the sight line. */
+  gripOffset?: [number, number, number];
+  /** Scope overlay style when `scopeZoom` is set: AWP crosshair (default) or rifle red-dot optic. */
+  scopeStyle?: 'sniper' | 'reddot';
   killReward: number;
   /** Spray recoil table: [yawDeg, pitchDeg] per shot in burst. */
   recoilPattern: [number, number][];
@@ -185,10 +189,12 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeed: 0.88, baseSpread: 0.005, moveSpread: 0.048, adsClearWidth: 0.04 }),
   sg553: gun({ id: 'sg553', name: 'SG 553', shortName: 'SG 553', slot: 1, category: 'rifle', price: 3000,
     damage: 30, armorPen: 1.0, rpm: 545, auto: true, magSize: 30, reserveMax: 90, reloadTime: 2.8,
-    moveSpeed: 0.84, baseSpread: 0.0045, moveSpread: 0.05 }),
+    moveSpeed: 0.84, baseSpread: 0.0045, moveSpread: 0.05,
+    scopeZoom: 1.8, scopeStyle: 'reddot', noscopeSpread: 0.0055 }),
   aug: gun({ id: 'aug', name: 'AUG', shortName: 'AUG', slot: 1, category: 'rifle', price: 3300,
     damage: 28, armorPen: 0.90, rpm: 600, auto: true, magSize: 30, reserveMax: 90, reloadTime: 3.8,
-    moveSpeed: 0.87, baseSpread: 0.0042, moveSpread: 0.046 }),
+    moveSpeed: 0.87, baseSpread: 0.0042, moveSpread: 0.046,
+    scopeZoom: 1.8, scopeStyle: 'reddot', noscopeSpread: 0.0052 }),
   // ---- Snipers (scope overlay like the AWP) ----
   ssg08: gun({ id: 'ssg08', name: 'SSG 08', shortName: 'SSG 08', slot: 1, category: 'sniper', price: 1700,
     damage: 88, armorPen: 0.85, rpm: 48, auto: false, magSize: 10, reserveMax: 90, reloadTime: 3.7,
@@ -205,7 +211,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeed: 0.96, baseSpread: 0.0075, moveSpread: 0.03, falloff: 15 }),
   ump45: gun({ id: 'ump45', name: 'UMP-45', shortName: 'UMP-45', slot: 1, category: 'smg', price: 1200,
     damage: 35, armorPen: 0.65, rpm: 666, auto: true, magSize: 25, reserveMax: 100, reloadTime: 3.5,
-    moveSpeed: 0.92, baseSpread: 0.0065, moveSpread: 0.032, falloff: 16 }),
+    moveSpeed: 0.92, baseSpread: 0.0065, moveSpread: 0.032, falloff: 16,
+    scopeZoom: 1.45, scopeStyle: 'reddot', noscopeSpread: 0.0075 }),
   mp5sd: gun({ id: 'mp5sd', name: 'MP5-SD', shortName: 'MP5-SD', slot: 1, category: 'smg', price: 1500,
     damage: 27, armorPen: 0.63, rpm: 750, auto: true, magSize: 30, reserveMax: 120, reloadTime: 2.6,
     moveSpeed: 0.94, baseSpread: 0.0055, moveSpread: 0.028, silenced: true, falloff: 18 }),
@@ -216,7 +223,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   nova: gun({ id: 'nova', name: 'Nova', shortName: 'NOVA', slot: 1, category: 'shotgun', price: 1050,
     damage: 24, pellets: 9, armorPen: 0.5, rpm: 68, auto: false, magSize: 8, reserveMax: 32, reloadTime: 3.6,
     moveSpeed: 0.92, baseSpread: 0.042, moveSpread: 0.02, falloff: 8, headshotMult: 2,
-    viewOffset: [0.15, -0.072, -0.4] }),
+    viewOffset: [0.15, -0.072, -0.4], gripOffset: [0, -0.04, 0.01] }),
   xm1014: gun({ id: 'xm1014', name: 'XM1014', shortName: 'XM1014', slot: 1, category: 'shotgun', price: 2000,
     damage: 18, pellets: 6, armorPen: 0.8, rpm: 171, auto: true, magSize: 7, reserveMax: 32, reloadTime: 3.4,
     moveSpeed: 0.86, baseSpread: 0.045, moveSpread: 0.02, falloff: 8, headshotMult: 2 }),
@@ -226,7 +233,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   sawedoff: gun({ id: 'sawedoff', name: 'Sawed-Off', shortName: 'SAWED-OFF', slot: 1, category: 'shotgun', price: 1100,
     damage: 30, pellets: 8, armorPen: 0.75, rpm: 71, auto: false, magSize: 7, reserveMax: 32, reloadTime: 3.6,
     moveSpeed: 0.92, baseSpread: 0.055, moveSpread: 0.02, falloff: 6, headshotMult: 2,
-    viewOffset: [0.15, -0.08, -0.38] }),
+    viewOffset: [0.15, -0.08, -0.38], gripOffset: [0, -0.06, 0.015] }),
   // ---- Pistols ----
   glock: gun({ id: 'glock', name: 'Glock-18', shortName: 'GLOCK', slot: 2, category: 'pistol', price: 200,
     damage: 30, armorPen: 0.47, rpm: 400, auto: false, magSize: 20, reserveMax: 120, reloadTime: 2.2,

@@ -94,6 +94,7 @@ export class Hud {
         <div class="scope-circle">
           <div class="scope-h"></div>
           <div class="scope-v"></div>
+          <div class="scope-dot"></div>
         </div>
       </div>
 
@@ -501,6 +502,7 @@ export class Hud {
     // Sniper Scope overlay
     const sniperScope = opts.scoped && !!def.scopeZoom;
     this.scopeEl.classList.toggle('active', sniperScope);
+    this.scopeEl.classList.toggle('reddot', sniperScope && def.scopeStyle === 'reddot');
     this.chWrap.style.display = sniperScope ? 'none' : 'block';
 
     // CS2 Crosshair (Static vs Dynamic, RGBA + Alpha, Length, Thickness, Gap, Dot, Outline)

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { weaponCategory, type WeaponId } from './WeaponDefs';
+import { WEAPONS, weaponCategory, type WeaponId } from './WeaponDefs';
 import {
   AssetLoader,
   WEAPON_FP_MODEL_KEY,
@@ -505,9 +505,12 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
       const v = (o: THREE.Object3D | undefined, d: [number, number, number]): [number, number, number] =>
         o ? [o.position.x, o.position.y, o.position.z] : d;
       const cat = weaponCategory(id);
-      const arms = cat === 'pistol' ? buildPistolArms(v(gripR, [0, -0.05, 0.05]))
+      const go = WEAPONS[id].gripOffset ?? [0, 0, 0];
+      const g0 = v(gripR, cat === 'pistol' ? [0, -0.05, 0.05] : [0.005, -0.058, 0.08]);
+      const gripPos: [number, number, number] = [g0[0] + go[0], g0[1] + go[1], g0[2] + go[2]];
+      const arms = cat === 'pistol' ? buildPistolArms(gripPos)
         : cat === 'grenade' ? buildGrenadeArms()
-        : cat !== 'melee' ? buildRifleArms(v(handL, [-0.01, -0.014, -0.22]), v(gripR, [0.005, -0.058, 0.08]))
+        : cat !== 'melee' ? buildRifleArms(v(handL, [-0.01, -0.014, -0.22]), gripPos)
         : null;
       if (arms) {
         arms.traverse(o => { o.userData.procArm = true; });
