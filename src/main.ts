@@ -36,8 +36,8 @@ const menu = new MainMenu(uiRoot);
 const pauseMenu = new PauseMenu(uiRoot);
 const settingsMenu = new SettingsMenu(uiRoot);
 
-const ALL_WEAPONS: WeaponId[] = ['ak47', 'm4a1s', 'awp', 'deagle', 'usps', 'knife', 'frag', 'flash'];
-const GG_ORDER: WeaponId[] = ['ak47', 'm4a1s', 'awp', 'deagle', 'usps', 'knife'];
+const ALL_WEAPONS: WeaponId[] = ['ak47', 'm4a4', 'm4a1s', 'awp', 'deagle', 'usps', 'knife', 'frag', 'flash'];
+const GG_ORDER: WeaponId[] = ['ak47', 'm4a4', 'm4a1s', 'awp', 'deagle', 'usps', 'knife'];
 
 let inMenu = true;
 let paused = false;
@@ -138,6 +138,7 @@ syncWeaponUi();
 enterMenuMode();
 
 // Probe `/public/models/*.glb` in background; swap in real GLB rigs automatically if present
+AssetLoader.useRenderer(engine.renderer);
 AssetLoader.preloadAll().then(() => {
   viewmodel.rebuildRigs();
   mapMgr.respawnAllBots();

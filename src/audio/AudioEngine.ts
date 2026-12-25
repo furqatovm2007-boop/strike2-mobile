@@ -68,6 +68,11 @@ class AudioEngineImpl {
         this.noise(0.07, 2600, 0.9, 0.28 * v, 'highpass');
         this.tone(165, 44, 0.12, 0.42 * v, 'sawtooth');
         break;
+      case 'm4a4':
+        this.noise(0.13, 1250, 0.75, 0.42 * v, 'bandpass');
+        this.noise(0.06, 3000, 0.9, 0.24 * v, 'highpass');
+        this.tone(190, 52, 0.10, 0.34 * v, 'sawtooth');
+        break;
       case 'm4a1s':
         this.noise(0.085, 2100, 1.3, 0.24 * v, 'bandpass');
         this.tone(310, 95, 0.06, 0.15 * v, 'triangle');

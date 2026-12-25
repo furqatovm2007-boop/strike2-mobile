@@ -13,6 +13,7 @@ export interface RadarBlip {
 /** Crisp inline SVG weapon silhouettes (CS2 HUD style). */
 const WEAPON_SVGS: Record<WeaponId, string> = {
   ak47: `<svg viewBox="0 0 64 22" fill="currentColor"><path d="M3 12l10-1v-3h18l4-2h14l9 1v2h-8l-3 2h-6l3 7h-4l-3-7H25l-3 5h-3l1-5H13l-8 3-2-2z"/></svg>`,
+  m4a4: `<svg viewBox="0 0 64 22" fill="currentColor"><path d="M2 10h11V8h5V5h11v3h12v1h21v3H41v1h-6l2 7h-5l-2-7h-6l-2 5h-3l1-5h-6v2H2v-4z"/></svg>`,
   m4a1s: `<svg viewBox="0 0 64 22" fill="currentColor"><path d="M2 10h11V8h5V6h10v2h13v1h21v3H41v1h-7l1 6h-4l-1-6h-7l-2 5h-3l1-5h-6v2H2v-3z"/></svg>`,
   awp: `<svg viewBox="0 0 68 22" fill="currentColor"><path d="M2 11h13V9h8V6h15v2h4v1h24v2H42v2h-6l-1 5h-4v-5H19l-3 4H2v-5zm22-6h13v2H24V5z"/></svg>`,
   deagle: `<svg viewBox="0 0 44 22" fill="currentColor"><path d="M7 6h29v5H21l-3 9h-6l2-8-7-1V6z"/></svg>`,

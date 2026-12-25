@@ -1,4 +1,4 @@
-export type WeaponId = 'ak47' | 'm4a1s' | 'awp' | 'deagle' | 'usps' | 'knife' | 'frag' | 'flash';
+export type WeaponId = 'ak47' | 'm4a4' | 'm4a1s' | 'awp' | 'deagle' | 'usps' | 'knife' | 'frag' | 'flash';
 export type WeaponSlot = 1 | 2 | 3 | 4;
 
 export interface WeaponDef {
@@ -31,6 +31,10 @@ export interface WeaponDef {
   viewOffset: [number, number, number];
   /** Viewmodel resting Euler angle [rx, ry, rz] pointing naturally toward crosshair. */
   viewRot: [number, number, number];
+  /** Optional aim-down-sights pose [x, y, z] in view-camera space (sight line on the screen centre). */
+  adsOffset?: [number, number, number];
+  /** Optional ADS Euler [rx, ry, rz]. Defaults to [0, 0, 0] when adsOffset is set. */
+  adsRot?: [number, number, number];
 }
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
@@ -46,6 +50,23 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     ],
     viewOffset: [0.155, -0.126, -0.39],
     viewRot: [0.02, 0.065, 0],
+  },
+  m4a4: {
+    id: 'm4a4', name: 'M4A4', shortName: 'M4A4', slot: 1, price: 3100,
+    damage: 33, headshotMult: 4.0, armorPen: 0.70,
+    rpm: 666, auto: true, magSize: 30, reserveMax: 90, reloadTime: 3.07,
+    moveSpeed: 0.90, baseSpread: 0.0045, moveSpread: 0.044, killReward: 300,
+    recoilPattern: [
+      [0.0, 0.75], [0.05, 1.1], [-0.12, 1.35], [0.18, 1.45], [0.4, 1.25],
+      [0.62, 0.95], [0.5, 0.6], [-0.25, 0.45], [-0.7, 0.3], [-0.65, 0.25],
+      [0.15, 0.25], [0.6, 0.25], [0.35, 0.2], [-0.3, 0.2],
+    ],
+    // m4a4_fp.glb origin = right-hand grip line; hip pose matches the other rifles
+    viewOffset: [0.150, -0.112, -0.36],
+    viewRot: [0.02, 0.065, 0],
+    // ADS: rear iron sight (socket ADS_Sight at y=0.097, z=0.02) on the camera axis, ~0.22 m from the eye
+    adsOffset: [0, -0.097, -0.24],
+    adsRot: [0, 0, 0],
   },
   m4a1s: {
     id: 'm4a1s', name: 'M4A1-S', shortName: 'M4A1-S', slot: 1, price: 2900,
@@ -117,4 +138,4 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
 };
 
-export const WEAPON_LIST: WeaponId[] = ['ak47', 'm4a1s', 'awp', 'deagle', 'usps', 'knife', 'frag', 'flash'];
+export const WEAPON_LIST: WeaponId[] = ['ak47', 'm4a4', 'm4a1s', 'awp', 'deagle', 'usps', 'knife', 'frag', 'flash'];

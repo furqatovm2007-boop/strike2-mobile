@@ -4,6 +4,17 @@ import { buildWeaponRig, type WeaponRig } from './WeaponModels';
 import { AudioEngine } from '../audio/AudioEngine';
 import { Settings } from '../engine/Settings';
 
+/** Animation hook events (for authored clips, sound cues, brass, camera shake, etc.). */
+export type ViewmodelAnimEvent = 'draw' | 'shoot' | 'reloadStart' | 'reloadMagOut' | 'reloadMagIn' | 'reloadEnd' | 'inspect';
+export interface ViewmodelAnimInfo {
+  /** Shot index within the current spray (0-based) — for recoil curves. */
+  burstIndex?: number;
+  /** Normalised reload progress 0..1 at the moment of the event. */
+  progress?: number;
+  /** True while aiming down sights. */
+  ads?: boolean;
+}
+
 export interface WeaponRuntime {
   id: WeaponId;
   ammo: number;
@@ -58,6 +69,13 @@ export class ViewmodelController {
   private swayY = 0;
   private wasFiring = false;
   scoped = false;
+  /** Smoothed 0..1 aim-down-sights blend (0 = hip, 1 = sights). */
+  private adsT = 0;
+  private reloadMagOutFired = false;
+  private reloadMagInFired = false;
+
+  /** Subscribe to viewmodel animation hooks. */
+  onAnimEvent: ((ev: ViewmodelAnimEvent, id: WeaponId, info: ViewmodelAnimInfo) => void) | null = null;
 
   private tmpMuzzlePos = new THREE.Vector3();
 
@@ -70,6 +88,7 @@ export class ViewmodelController {
     this.worldScene.add(this.worldMuzzleLight);
 
     this.giveWeapon('ak47');
+    this.giveWeapon('m4a4');
     this.giveWeapon('m4a1s');
     this.giveWeapon('awp');
     this.giveWeapon('deagle');
@@ -125,6 +144,8 @@ export class ViewmodelController {
     if (!rig.anim?.play('Draw', { loopOnce: true, fade: 0.05 })) {
       rig.anim?.play('Idle');
     }
+    this.adsT = 0;
+    this.onAnimEvent?.('draw', id, {});
     if (!silent) AudioEngine.playEquip(isKnife);
   }
 
@@ -163,6 +184,9 @@ export class ViewmodelController {
     this.scoped = false;
     this.inspectTimer = 0;
     this.currentRig?.anim?.play('Reload', { loopOnce: true, fade: 0.1 });
+    this.reloadMagOutFired = false;
+    this.reloadMagInFired = false;
+    this.onAnimEvent?.('reloadStart', def.id, { progress: 0 });
     AudioEngine.playReload();
   }
 
@@ -172,6 +196,7 @@ export class ViewmodelController {
     this.inspectTimer = this.inspectDur;
     if (this.def.melee) AudioEngine.playKnifeInspect();
     this.currentRig?.anim?.play('Inspect', { loopOnce: true, fade: 0.12 });
+    this.onAnimEvent?.('inspect', this.def.id, {});
   }
 
   /** Secondary action (RMB on desktop / ADS-STAB button on mobile). */
@@ -224,11 +249,15 @@ export class ViewmodelController {
 
     if (this.reloadTimer > 0) {
       this.reloadTimer -= dt;
+      const rp = this.reloadDur > 0 ? 1 - Math.max(0, this.reloadTimer) / this.reloadDur : 1;
+      if (!this.reloadMagOutFired && rp >= 0.15) { this.reloadMagOutFired = true; this.onAnimEvent?.('reloadMagOut', def.id, { progress: rp }); }
+      if (!this.reloadMagInFired && rp >= 0.78) { this.reloadMagInFired = true; this.onAnimEvent?.('reloadMagIn', def.id, { progress: rp }); }
       if (this.reloadTimer <= 0) {
         const need = Math.min(def.magSize - rt.ammo, rt.reserve);
         rt.ammo += need;
         rt.reserve -= need;
         this.currentRig?.anim?.play('Idle');
+        this.onAnimEvent?.('reloadEnd', def.id, { progress: 1 });
       }
     }
 
@@ -266,9 +295,12 @@ export class ViewmodelController {
         if (!opts.grounded) spread += 0.06;
         spread += opts.speedFactor * def.moveSpread + this.spreadBloom;
 
-        this.kickZ = def.id === 'awp' ? 0.13 : def.id === 'deagle' ? 0.09 : 0.052;
-        this.kickPitch = def.id === 'awp' ? 0.26 : def.id === 'deagle' ? 0.32 : 0.105;
-        this.kickRoll = (Math.random() - 0.5) * 0.07;
+        // Viewmodel recoil kick (reduced while aiming down sights so the sight picture stays usable)
+        const adsKick = 1 - this.adsT * 0.55;
+        this.kickZ = (def.id === 'awp' ? 0.13 : def.id === 'deagle' ? 0.09 : 0.052) * adsKick;
+        this.kickPitch = (def.id === 'awp' ? 0.26 : def.id === 'deagle' ? 0.32 : 0.105) * adsKick;
+        this.kickRoll = (Math.random() - 0.5) * 0.07 * adsKick;
+        this.onAnimEvent?.('shoot', def.id, { burstIndex: this.burstIndex - 1, ads: this.adsT > 0.5 });
         this.flashTimer = 0.040;
 
         this.currentRig?.anim?.play('Shoot', { loopOnce: true, fade: 0.02 });
@@ -302,14 +334,29 @@ export class ViewmodelController {
     const bobX = Math.cos(opts.bobPhase) * 0.012 * bobAmp;
     const bobY = Math.abs(Math.sin(opts.bobPhase)) * 0.013 * bobAmp;
 
-    const adsBlend = this.scoped && !def.scopeZoom ? 1 : 0;
-    let tx = THREE.MathUtils.lerp(ox, 0, adsBlend * 0.72) + bobX + this.swayX;
-    let ty = THREE.MathUtils.lerp(oy, oy + 0.032, adsBlend) - bobY + this.swayY;
-    let tz = oz + this.kickZ;
-
-    let rx = baseRx + this.kickPitch;
-    let ry = baseRy * (1 - adsBlend * 0.8);
-    let rz = baseRz - this.swayX * 1.35 + this.kickRoll;
+    // Aim-down-sights: smooth blend; weapons with an authored adsOffset line the iron sight up with the screen centre
+    const adsTarget = this.scoped && !def.scopeZoom && this.reloadTimer <= 0 ? 1 : 0;
+    this.adsT += (adsTarget - this.adsT) * Math.min(1, dt * 14);
+    const adsBlend = this.adsT;
+    const swayMul = 1 - adsBlend * 0.7;   // steadier while aiming
+    let tx: number, ty: number, tz: number, rx: number, ry: number, rz: number;
+    if (def.adsOffset) {
+      const [ax, ay, az] = def.adsOffset;
+      const [arx, ary, arz] = def.adsRot ?? [0, 0, 0];
+      tx = THREE.MathUtils.lerp(ox, ax, adsBlend) + (bobX + this.swayX) * swayMul;
+      ty = THREE.MathUtils.lerp(oy, ay, adsBlend) + (-bobY + this.swayY) * swayMul;
+      tz = THREE.MathUtils.lerp(oz, az, adsBlend) + this.kickZ;
+      rx = THREE.MathUtils.lerp(baseRx, arx, adsBlend) + this.kickPitch;
+      ry = THREE.MathUtils.lerp(baseRy, ary, adsBlend);
+      rz = THREE.MathUtils.lerp(baseRz, arz, adsBlend) - this.swayX * 1.35 * swayMul + this.kickRoll;
+    } else {
+      tx = THREE.MathUtils.lerp(ox, 0, adsBlend * 0.72) + bobX + this.swayX;
+      ty = THREE.MathUtils.lerp(oy, oy + 0.032, adsBlend) - bobY + this.swayY;
+      tz = oz + this.kickZ;
+      rx = baseRx + this.kickPitch;
+      ry = baseRy * (1 - adsBlend * 0.8);
+      rz = baseRz - this.swayX * 1.35 + this.kickRoll;
+    }
 
     // Reset knife spin pivot before applying active knife animations
     const kp = this.currentRig?.knifePivot;

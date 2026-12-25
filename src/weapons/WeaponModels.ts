@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { WeaponId } from './WeaponDefs';
+import { WEAPONS, type WeaponId } from './WeaponDefs';
 import {
   AssetLoader,
   WEAPON_FP_MODEL_KEY,
@@ -19,6 +19,10 @@ export interface WeaponRig {
   knifePivot?: THREE.Object3D;
   flashMesh: THREE.Group;
   anim?: AnimatedInstance<ViewmodelClipName>;
+  /** GLB sockets (when the model provides them): rear sight for ADS, hand anchors. */
+  adsSight?: THREE.Object3D;
+  gripR?: THREE.Object3D;
+  handL?: THREE.Object3D;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -414,6 +418,7 @@ function makeMuzzleFlash(): THREE.Group {
 
 const DEFAULT_SOCKETS: Record<WeaponId, { muzzle: [number, number, number]; eject: [number, number, number] }> = {
   ak47:   { muzzle: [0, 0.018, -0.55], eject: [0.035, 0.035, -0.02] },
+  m4a4:   { muzzle: [0, 0.018, -0.53], eject: [0.039, 0.015, -0.01] },
   m4a1s:  { muzzle: [0, 0.018, -0.57], eject: [0.032, 0.030, -0.01] },
   awp:    { muzzle: [0, 0.024, -0.72], eject: [0.038, 0.035, 0.02] },
   deagle: { muzzle: [0, 0.034, -0.18], eject: [0.025, 0.042, -0.02] },
@@ -455,8 +460,21 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
 
     const flashMesh = makeMuzzleFlash();
     muzzle.add(flashMesh);
+
+    // Bare-gun GLBs (no hands/arms inside): attach the procedural gloved arms to the model's hand sockets
+    const gripR = AssetLoader.findNode(anim.root, 'grip_r') ?? undefined;
+    const handL = AssetLoader.findNode(anim.root, 'hand_l') ?? undefined;
+    const adsSight = AssetLoader.findNode(anim.root, 'ads_sight') ?? undefined;
+    const hasHands = !!AssetLoader.findNode(anim.root, 'glove', 'finger', 'forearm', 'arm_l', 'arm_r', 'hands');
+    if (!hasHands) {
+      const v = (o: THREE.Object3D | undefined, d: [number, number, number]): [number, number, number] =>
+        o ? [o.position.x, o.position.y, o.position.z] : d;
+      const slot = WEAPONS[id].slot;
+      if (slot === 1) root.add(buildRifleArms(v(handL, [-0.01, -0.014, -0.22]), v(gripR, [0.005, -0.058, 0.08])));
+      else if (slot === 2) root.add(buildPistolArms(v(gripR, [0, -0.05, 0.05])));
+    }
     anim.play('Idle');
-    return { root, muzzle, ejectPort, flashMesh, anim };
+    return { root, muzzle, ejectPort, flashMesh, anim, gripR, handL, adsSight };
   }
 
   const root = new THREE.Group();
@@ -500,7 +518,7 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
     muzzle.position.set(...DEFAULT_SOCKETS.ak47.muzzle);
     ejectPort.position.set(...DEFAULT_SOCKETS.ak47.eject);
     root.add(buildRifleArms([-0.01, -0.015, -0.22], [0.005, -0.058, 0.085]));
-  } else if (id === 'm4a1s') {
+  } else if (id === 'm4a1s' || id === 'm4a4') {     // m4a4 falls back to the M4 procedural rig when its GLB is missing
     root.add(
       box(0.046, 0.066, 0.27, matSteelDark, 0, 0.01, 0),
       box(0.036, 0.012, 0.37, matSteelBrushed, 0, 0.048, -0.09),
@@ -522,8 +540,8 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
     root.add(mag);
     magMesh = mag;
 
-    muzzle.position.set(...DEFAULT_SOCKETS.m4a1s.muzzle);
-    ejectPort.position.set(...DEFAULT_SOCKETS.m4a1s.eject);
+    muzzle.position.set(...DEFAULT_SOCKETS[id].muzzle);
+    ejectPort.position.set(...DEFAULT_SOCKETS[id].eject);
     root.add(buildRifleArms([-0.01, -0.014, -0.22], [0.005, -0.058, 0.080]));
   } else if (id === 'awp') {
     const bolt = cyl(0.008, 0.008, 0.05, matChrome, 0.044, 0.022, 0.055, 0);

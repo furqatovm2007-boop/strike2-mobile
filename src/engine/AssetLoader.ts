@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { WeaponId } from '../weapons/WeaponDefs';
 
@@ -11,6 +12,7 @@ export const MODEL_FILES = {
   soldier_ct: 'soldier_ct.glb',
   soldier_t: 'soldier_t.glb',
   ak47_fp: 'ak47_fp.glb',
+  m4a4_fp: 'm4a4_fp.glb',
   m4a1s_fp: 'm4a1s_fp.glb',
   awp_fp: 'awp_fp.glb',
   deagle_fp: 'deagle_fp.glb',
@@ -24,6 +26,7 @@ export type ModelKey = keyof typeof MODEL_FILES;
 
 export const WEAPON_FP_MODEL_KEY: Record<WeaponId, ModelKey> = {
   ak47: 'ak47_fp',
+  m4a4: 'm4a4_fp',
   m4a1s: 'm4a1s_fp',
   awp: 'awp_fp',
   deagle: 'deagle_fp',
@@ -53,6 +56,7 @@ const GLB_MAGIC = 0x46546c67; // ASCII "glTF" little-endian
 class AssetLoaderImpl {
   private gltfLoader: GLTFLoader;
   private dracoLoader: DRACOLoader;
+  private ktx2Loader: KTX2Loader;
   private cache = new Map<string, Promise<GLTF | null>>();
   private resolved = new Map<string, GLTF | null>();
 
@@ -61,6 +65,15 @@ class AssetLoaderImpl {
     this.dracoLoader.setDecoderPath('./draco/');
     this.gltfLoader = new GLTFLoader();
     this.gltfLoader.setDRACOLoader(this.dracoLoader);
+    // KTX2 / Basis Universal textures (KHR_texture_basisu): stay GPU-compressed (ASTC / ETC2 / BC7 / PVRTC)
+    this.ktx2Loader = new KTX2Loader();
+    this.ktx2Loader.setTranscoderPath('./basis/');
+    this.gltfLoader.setKTX2Loader(this.ktx2Loader);
+  }
+
+  /** Must be called once with the renderer BEFORE loading, so KTX2 can pick the GPU's compressed format. */
+  useRenderer(renderer: THREE.WebGLRenderer) {
+    this.ktx2Loader.detectSupport(renderer);
   }
 
   /**
