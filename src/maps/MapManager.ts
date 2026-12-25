@@ -69,7 +69,18 @@ export interface BotTarget {
   netPos?: THREE.Vector3;
   netYaw?: number;
   netPitch?: number;
+  /** Seconds the bot has had its current target in sight (reaction time). */
+  seeTimer?: number;
+  burstLeft?: number;
 }
+
+export type Difficulty = 'easy' | 'normal' | 'hard';
+/** Bot skill per difficulty: hit chance at close range, reaction time, pause between bursts, damage per hit. */
+export const DIFFICULTY: Record<Difficulty, { hit: number; react: number; cd: [number, number]; burst: number; dmg: number; range: number }> = {
+  easy: { hit: 0.22, react: 1.1, cd: [1.8, 3.2], burst: 2, dmg: 12, range: 30 },
+  normal: { hit: 0.38, react: 0.65, cd: [1.1, 2.2], burst: 3, dmg: 17, range: 40 },
+  hard: { hit: 0.55, react: 0.32, cd: [0.6, 1.3], burst: 4, dmg: 23, range: 50 },
+};
 
 function makeNameTag(name: string, team: 'ct' | 't') {
   const c = document.createElement('canvas');
@@ -105,6 +116,11 @@ export class MapManager {
   readonly targets: BotTarget[] = [];
 
   onBotFire: ((from: THREE.Vector3, to: THREE.Vector3, team: 'ct' | 't') => void) | null = null;
+  /** A bot bullet hit the player. */
+  onPlayerHit: ((dmg: number, from: THREE.Vector3, headshot: boolean) => void) | null = null;
+  difficulty: Difficulty = 'normal';
+  /** Team the bots treat as "the player's" (enemy bots shoot at the player). */
+  playerTeam: 'ct' | 't' = 'ct';
 
   private tmpMuzzle = new THREE.Vector3();
   private tmpTarget = new THREE.Vector3();
@@ -382,7 +398,8 @@ export class MapManager {
       let bestDist = 42;
       const myEye = this.tmpMuzzle.set(t.group.position.x, t.group.position.y + 1.45, t.group.position.z);
 
-      if (s.team === 't' && playerPos) {
+      let targetBot: BotTarget | null = null;
+      if (s.team !== this.playerTeam && playerPos) {
         const pd = myEye.distanceTo(playerPos);
         if (pd < bestDist) {
           bestDist = pd;
@@ -397,6 +414,7 @@ export class MapManager {
           bestDist = fd;
           this.tmpTarget.set(foe.group.position.x, foe.group.position.y + 1.35, foe.group.position.z);
           aimTarget = this.tmpTarget;
+          targetBot = foe;
         }
       }
 
@@ -416,19 +434,40 @@ export class MapManager {
       }
 
       // LOS-gated gunfire bursts so bots don't shoot through walls
+      // Bots need a reaction time with the target in sight, then fire short bursts.
+      const D = DIFFICULTY[this.difficulty];
+      const visible = !!aimTarget && bestDist < D.range && this.currentModeId !== 'practice' && this.hasLineOfSight(myEye, aimTarget);
+      t.seeTimer = visible ? (t.seeTimer ?? 0) + dt : 0;
       t.fireCd -= dt;
-      if (t.fireCd <= 0 && aimTarget) {
-        t.fireCd = 2.0 + Math.random() * 2.4;
-        if (this.currentModeId !== 'practice' && this.hasLineOfSight(myEye, aimTarget)) {
-          s.triggerShoot();
-          s.muzzle.getWorldPosition(this.tmpMuzzle);
-          const end = aimTarget.clone().add(new THREE.Vector3(
-            (Math.random() - 0.5) * 1.1,
-            (Math.random() - 0.5) * 0.45,
-            (Math.random() - 0.5) * 1.1,
-          ));
-          this.onBotFire?.(this.tmpMuzzle.clone(), end, s.team);
+      if (visible && aimTarget && t.fireCd <= 0 && t.seeTimer >= D.react) {
+        if (!t.burstLeft) t.burstLeft = D.burst;
+        t.burstLeft--;
+        t.fireCd = t.burstLeft > 0 ? 0.11 : D.cd[0] + Math.random() * (D.cd[1] - D.cd[0]);
+        s.triggerShoot();
+        s.muzzle.getWorldPosition(this.tmpMuzzle);
+        // Accuracy falls with distance and while the bot is walking
+        const moving = s.velocity.lengthSq() > 0.5 ? 0.7 : 1;
+        const chance = D.hit * moving * THREE.MathUtils.clamp(1.25 - bestDist / D.range, 0.25, 1.1);
+        const hit = Math.random() < chance;
+        const spread = hit ? 0.25 : 1.4;
+        const end = aimTarget.clone().add(new THREE.Vector3(
+          (Math.random() - 0.5) * spread,
+          (Math.random() - 0.5) * spread * 0.5,
+          (Math.random() - 0.5) * spread,
+        ));
+        this.onBotFire?.(this.tmpMuzzle.clone(), end, s.team);
+        if (hit) {
+          const hs = Math.random() < 0.12;
+          const dmg = Math.round(D.dmg * (hs ? 2.5 : 1) * (0.85 + Math.random() * 0.3));
+          if (targetBot) {
+            this.tmpDir.copy(targetBot.group.position).sub(t.group.position).normalize();
+            this.damageTarget(targetBot, dmg, this.tmpDir.clone(), hs);
+          } else {
+            this.onPlayerHit?.(dmg, t.group.position.clone(), hs);
+          }
         }
+      } else if (!visible) {
+        t.burstLeft = 0;
       }
 
       s.update(dt, time);

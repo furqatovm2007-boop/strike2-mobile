@@ -517,7 +517,8 @@ export class Hud {
     const sniperScope = opts.scoped && !!def.scopeZoom;
     this.scopeEl.classList.toggle('active', sniperScope);
     this.scopeEl.classList.toggle('reddot', sniperScope && def.scopeStyle === 'reddot');
-    this.chWrap.style.display = sniperScope ? 'none' : 'block';
+    // Aiming down sights uses the gun's own sight, so the HUD crosshair goes away (also while dead)
+    this.chWrap.style.display = opts.scoped || opts.hp <= 0 ? 'none' : 'block';
 
     // CS2 Crosshair (Static vs Dynamic, RGBA + Alpha, Length, Thickness, Gap, Dot, Outline)
     const dynSpread = ch.style === 'dynamic' ? opts.spread * 380 : 0;

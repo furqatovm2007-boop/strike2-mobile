@@ -24,6 +24,10 @@ import { createTacticalSoldier } from './characters/ProceduralSoldier';
 import { online } from './net/Online';
 import { OnlineGame } from './net/OnlineGame';
 import { OnlineMenu } from './ui/OnlineMenu';
+import { Economy, KILL_REWARD } from './game/Economy';
+import { BuyMenu } from './ui/BuyMenu';
+import { HomeMenu } from './ui/HomeMenu';
+import type { TacticalSoldier } from './characters/ProceduralSoldier';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -39,9 +43,12 @@ const touch = new TouchControls(uiRoot, input);
 const desktop = new DesktopControls(canvas, input);
 const hud = new Hud(uiRoot);
 const menu = new MainMenu(uiRoot);
+menu.hide();
 const pauseMenu = new PauseMenu(uiRoot);
 const settingsMenu = new SettingsMenu(uiRoot);
 const onlineMenu = new OnlineMenu(uiRoot, online);
+const home = new HomeMenu(uiRoot);
+const eco = new Economy();
 
 /** Always-carried kit next to the chosen primary + pistol. */
 const KIT: WeaponId[] = ['knife', 'zeus', 'frag', 'flash', 'smoke'];
@@ -64,7 +71,44 @@ function applyLoadout(equipPrimary = true) {
   if (equipPrimary) viewmodel.equip(l.primary, true);
 }
 const loadoutMenu = new LoadoutMenu(uiRoot, currentLoadout());
+const buyMenu = new BuyMenu(uiRoot, eco, () => [currentLoadout().primary, currentLoadout().secondary, 'frag', 'flash', 'smoke']);
 
+/** Gives the player what the economy says they own and holds the best gun. */
+function applyEconomy(equip: WeaponId | null = null) {
+  viewmodel.setLoadout(eco.inventory());
+  viewmodel.equip(equip ?? eco.primary ?? eco.secondary, true);
+  syncWeaponUi();
+}
+buyMenu.onBought = id => {
+  if (id === 'armor') return;
+  const cat = weaponCategory(id);
+  applyEconomy(cat === 'grenade' || id === 'zeus' ? viewmodel.activeId : id);
+};
+buyMenu.onOpen = () => { if (document.pointerLockElement) document.exitPointerLock(); };
+
+/** Offline player health (online matches keep their own in OnlineGame). */
+const life = { hp: 100, dead: false, respawnAt: 0 };
+const lifeUi = document.createElement('div');
+lifeUi.className = 'og-ui life-ui';
+lifeUi.innerHTML = '<div class="og-vignette"></div><div class="og-death hidden"></div>';
+uiRoot.appendChild(lifeUi);
+const lifeVignette = lifeUi.querySelector('.og-vignette') as HTMLDivElement;
+const lifeDeath = lifeUi.querySelector('.og-death') as HTMLDivElement;
+let dmgFlash = 0;
+
+/** Armor takes half of each body hit until it runs out; a helmet stops the headshot bonus. */
+function absorbDamage(dmg: number, headshot: boolean) {
+  if (eco.armor <= 0) return dmg;
+  const base = headshot ? dmg / 2.5 * 1.6 : dmg;
+  const toArmor = Math.min(eco.armor, base * 0.5);
+  eco.armor = Math.max(0, Math.round(eco.armor - toArmor));
+  return base - toArmor;
+}
+
+function spawnPoints() {
+  const m = mapMgr.currentMap!;
+  return activeMode === 'gungame' ? m.dmSpawns : m.ctSpawns;
+}
 let inMenu = true;
 let paused = false;
 let activeMode: GameModeId = 'defusal';
@@ -92,17 +136,97 @@ function enterMenuMode() {
   if (document.pointerLockElement) document.exitPointerLock();
   clearHeldInputs();
   desktop.enabled = false;
+  buyMenu.stop();
+  life.dead = false;
+  lifeDeath.classList.add('hidden');
+  dmgFlash = 0;
   hud.setVisible(false);
   pauseMenu.hide();
   touch.setVisible(false);
   engine.viewScene.visible = false;
+  menu.hide();
+  home.render(online.name, showcaseTeam === 'ct' ? 'COUNTER-TERRORIST' : 'TERRORIST');
+  if (!home.splashActive) home.show();
   if (onlineGame.active) {
     // Leaving an online match also leaves the party (others see you go)
     onlineGame.stop();
     online.leaveParty();
   }
-  menu.show();
 }
+
+// ---------- Home hub: soldier showcase ----------
+let showcaseTeam: 'ct' | 't' = 'ct';
+let showcase: TacticalSoldier | null = null;
+let showcaseVariant = Math.floor(Math.random() * 90);
+// A small studio stage far outside every map: platform, glowing ring, backdrop and lights
+const STAGE = new THREE.Vector3(600, 0, 600);
+const stage = new THREE.Group();
+{
+  stage.position.copy(STAGE);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.75, 0.18, 48), new THREE.MeshStandardMaterial({ color: 0x1b222c, metalness: 0.7, roughness: 0.35 }));
+  disc.position.y = 0.09;
+  disc.receiveShadow = true;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.025, 8, 64), new THREE.MeshBasicMaterial({ color: 0xf6b94c }));
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.185;
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshStandardMaterial({ color: 0x0c1016, roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2;
+  const back = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 12, 48, 1, true, Math.PI * 0.55, Math.PI * 0.9),
+    new THREE.MeshBasicMaterial({ color: 0x121821, side: THREE.BackSide }));
+  back.position.y = 6;
+  const key = new THREE.SpotLight(0xfff1d6, 190, 16, 0.6, 0.5, 1.2);
+  key.position.set(2.5, 5.5, 3.5);
+  key.target.position.set(0, 1, 0);
+  const rim = new THREE.PointLight(0xf6b94c, 40, 8, 1.4);
+  rim.position.set(-1.8, 2.4, -1.6);
+  const fill = new THREE.PointLight(0x9cc3ff, 45, 10, 1.3);
+  fill.position.set(-2.5, 1.8, 3.5);
+  stage.add(disc, ring, floor, back, key, key.target, rim, fill);
+  stage.visible = false;
+  engine.scene.add(stage);
+}
+function placeShowcase() {
+  if (showcase) stage.remove(showcase.root);
+  showcase = createTacticalSoldier(showcaseTeam, showcaseVariant);
+  showcase.root.position.set(0, 0.18, 0);
+  showcase.root.rotation.y = 0.35;
+  stage.add(showcase.root);
+}
+function showcaseCamera(time: number) {
+  if (!showcase) placeShowcase();
+  if (!showcase) return;
+  showcase.root.rotation.y = 0.35 + Math.sin(time * 0.35) * 0.35;
+  const fwd = new THREE.Vector3(0, 0, 1);
+  const right = new THREE.Vector3(1, 0, 0);
+  const r = { position: STAGE.clone() };
+  // Soldier sits right of centre so the tiles on the left don't cover him
+  // Full body in frame; aim the camera left of him so he stands on the right side of the screen
+  const look = r.position.clone().add(new THREE.Vector3(0, 1.0, 0)).addScaledVector(right, -1.25 * (engine.camera.aspect > 1.6 ? 1 : 0.75));
+  engine.camera.position.copy(r.position).addScaledVector(fwd, 5.6).addScaledVector(right, -0.6);
+  engine.camera.position.y += 1.45 + Math.sin(time * 0.4) * 0.03;
+  engine.camera.lookAt(look);
+}
+home.onStart = () => home.show();
+home.onPlay = () => { home.hide(); menu.show(); };
+home.onOnline = () => { home.hide(); onlineMenu.open(() => home.show()); };
+home.onSettings = () => { home.hide(); settingsMenu.open(() => home.show()); };
+home.onSwapTeam = () => {
+  showcaseTeam = showcaseTeam === 'ct' ? 't' : 'ct';
+  showcaseVariant = Math.floor(Math.random() * 90);
+  placeShowcase();
+  home.render(online.name, showcaseTeam === 'ct' ? 'COUNTER-TERRORIST' : 'TERRORIST');
+};
+home.onLoadout = () => {
+  home.hide();
+  loadoutMenu.open(currentLoadout(), l => {
+    Settings.update({ loadout: l });
+    applyLoadout();
+    syncWeaponUi();
+    home.render(online.name, showcaseTeam === 'ct' ? 'COUNTER-TERRORIST' : 'TERRORIST');
+    home.show();
+  });
+};
+menu.onBack = () => { menu.hide(); home.show(); };
 
 function openOnlineMenu() {
   menu.hide();
@@ -138,11 +262,18 @@ function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
   player.spawn(spawn.x, spawn.y, spawn.z, spawn.yaw);
   hud.resetScore();
 
+  mapMgr.difficulty = Settings.data.difficulty ?? 'normal';
+  mapMgr.playerTeam = 'ct';
+  life.hp = 100;
+  life.dead = false;
+  lifeDeath.classList.add('hidden');
   if (modeId === 'gungame') {
+    buyMenu.stop();
     viewmodel.setLoadout([GG_ORDER[0], 'knife']);
     viewmodel.equip(GG_ORDER[0], true);
   } else {
-    applyLoadout();
+    eco.reset(currentLoadout().secondary);
+    applyEconomy();
   }
   syncWeaponUi();
 
@@ -158,7 +289,47 @@ function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
   engine.viewScene.visible = true;
   hud.showToast(`${mapMgr.currentMap?.meta.name ?? mapId.toUpperCase()} · ${modeId.toUpperCase()}`);
   AudioEngine.playRadio('round_start');
+  if (modeId !== 'gungame' && bots) buyMenu.startBuyTime();
 }
+
+function offlineDie(headshot: boolean) {
+  life.dead = true;
+  life.hp = 0;
+  life.respawnAt = performance.now() + 3000;
+  engine.viewScene.visible = false;
+  buyMenu.stop();
+  lifeDeath.innerHTML = `<div class="og-death-t">YOU WERE KILLED${headshot ? ' · HEADSHOT' : ''}</div><div class="og-death-s">Respawning…</div>`;
+  lifeDeath.classList.remove('hidden');
+  AudioEngine.playHit(true);
+}
+
+function offlineRespawn() {
+  const pts = spawnPoints();
+  const s = pts[Math.floor(Math.random() * pts.length)];
+  player.spawn(s.x, s.y, s.z, s.yaw);
+  life.hp = 100;
+  life.dead = false;
+  lifeDeath.classList.add('hidden');
+  engine.viewScene.visible = true;
+  if (activeMode === 'gungame') {
+    const w = GG_ORDER[ggTier];
+    viewmodel.setLoadout(w === 'knife' ? ['knife'] : [w, 'knife']);
+    viewmodel.equip(w, true);
+    syncWeaponUi();
+  } else {
+    eco.loseGear(currentLoadout().secondary);
+    applyEconomy();
+    buyMenu.startBuyTime();
+  }
+}
+
+mapMgr.onPlayerHit = (dmg, _from, hs) => {
+  if (inMenu || onlineGame.active || life.dead) return;
+  life.hp -= absorbDamage(dmg, hs);
+  dmgFlash = Math.min(0.85, dmgFlash + 0.25 + dmg / 200);
+  AudioEngine.playHit(hs);
+  if (life.hp <= 0) offlineDie(hs);
+};
 
 const onlineGame = new OnlineGame({
   net: online,
@@ -166,17 +337,20 @@ const onlineGame = new OnlineGame({
   effects,
   hud,
   startMap: map => startMatch('tdm', map, false),
-  spawnPlayer: (x, y, z, yaw) => {
+  spawnPlayer: (x, y, z, yaw, first) => {
     player.spawn(x, y, z, yaw);
-    applyLoadout();
-    syncWeaponUi();
+    if (first) eco.reset(currentLoadout().secondary);
+    else eco.loseGear(currentLoadout().secondary);
+    applyEconomy();
+    buyMenu.startBuyTime();
   },
+  absorb: (dmg, hs) => absorbDamage(dmg, hs),
   getPlayer: () => ({ pos: player.pos, yaw: player.yaw, pitch: player.pitch, weapon: viewmodel.activeId, crouch: player.crouchT > 0.5 }),
   setViewmodelVisible: v => { engine.viewScene.visible = v; },
   exitToMenu: () => {
     enterMenuMode();
-    menu.hide();
-    onlineMenu.open(() => menu.show());
+    home.hide();
+    onlineMenu.open(() => home.show());
   },
   onLocalKill: () => registerKill(),
 }, uiRoot);
@@ -186,8 +360,8 @@ online.onKicked = reason => {
   if (onlineGame.active) {
     onlineGame.stop();
     enterMenuMode();
-    menu.hide();
-    onlineMenu.open(() => menu.show());
+    home.hide();
+    onlineMenu.open(() => home.show());
   }
   hud.showToast(reason);
   if (onlineMenu.isOpen) onlineMenu.render();
@@ -196,13 +370,19 @@ onlineMenu.onAcceptInvite = code => {
   if (onlineGame.active) { onlineGame.stop(); online.leaveParty(); }
   if (!inMenu) enterMenuMode();
   menu.hide();
-  onlineMenu.acceptFromGame(code, () => menu.show());
+  home.skip();
+  home.hide();
+  onlineMenu.acceptFromGame(code, () => home.show());
 };
 // Register under our friend code right away so friends can see us and send invites
 online.connect().catch(() => { /* shown in the Friends screen */ });
 
 function registerKill() {
   hud.addScoreKill();
+  if (activeMode !== 'gungame' || onlineGame.active) {
+    eco.addMoney(KILL_REWARD);
+    hud.showToast(`+$${KILL_REWARD}`);
+  }
   if (activeMode === 'gungame') {
     ggTier = (ggTier + 1) % GG_ORDER.length;
     const nextWpn = GG_ORDER[ggTier];
@@ -226,10 +406,12 @@ applyLoadout();
 const startupKeys = (['soldier_ct', 'soldier_t', 'soldier_noob'] as ModelKey[]).concat(
   [currentLoadout().primary, currentLoadout().secondary, ...KIT].map(w => WEAPON_FP_MODEL_KEY[w]),
 );
-AssetLoader.preloadAll(undefined, startupKeys).then(() => {
+AssetLoader.preloadAll((done, total) => home.setProgress(total ? done / total : 1), startupKeys).then(() => {
   viewmodel.rebuildRigs();
   mapMgr.respawnAllBots();
+  placeShowcase();
   syncWeaponUi();
+  home.setReady();
 });
 
 // Lobby menu callbacks
@@ -244,8 +426,9 @@ menu.onOpenOnline = () => openOnlineMenu();
 {
   const joinCode = new URLSearchParams(location.search).get('join');
   if (joinCode) {
-    menu.hide();
-    onlineMenu.autoJoin(joinCode, () => menu.show());
+    home.skip();
+    home.hide();
+    onlineMenu.autoJoin(joinCode, () => home.show());
     const rest = new URLSearchParams(location.search);
     rest.delete('join');
     history.replaceState(null, '', location.pathname + (rest.toString() ? `?${rest}` : ''));
@@ -493,7 +676,18 @@ function isEnemy(team: 'ct' | 't') {
 engine.onUpdate((dt, time) => {
   if (inMenu) {
     const map = mapMgr.currentMap;
-    if (map) {
+    if (showcase) {
+      showcase.velocity.set(0, 0, 0);
+      showcase.update(dt, time);
+    }
+    const onStage = home.visible || home.splashActive;
+    if (onStage !== stage.visible) {
+      stage.visible = onStage;
+      engine.scene.fog = onStage ? null : (map ? new THREE.FogExp2(map.meta.fogColor, map.meta.fogDensity) : null);
+    }
+    if (map && stage.visible) {
+      showcaseCamera(time);
+    } else if (map) {
       orbitAngle += dt * 0.14;
       engine.camera.position.set(
         map.orbitCenter.x + Math.sin(orbitAngle) * map.orbitRadius,
@@ -510,13 +704,23 @@ engine.onUpdate((dt, time) => {
     return;
   }
 
-  if (paused || (onlineGame.active && onlineGame.dead)) {
-    // Online matches keep running behind the pause menu / death screen
-    if (onlineGame.active) {
-      onlineGame.update(dt);
+  const playerDead = onlineGame.active ? onlineGame.dead : life.dead;
+  dmgFlash = Math.max(0, dmgFlash - dt * 1.2);
+  lifeVignette.style.opacity = String(dmgFlash);
+  buyMenu.update(dt, !paused && !playerDead);
+  if (paused || playerDead) {
+    // Matches keep running behind the pause menu / death screen
+    if (onlineGame.active || playerDead) {
+      if (onlineGame.active) onlineGame.update(dt);
       effects.update(dt);
-      mapMgr.update(dt, time, player.pos, false);
-      if (onlineGame.dead && !paused) {
+      mapMgr.update(dt, time, playerDead ? undefined : player.pos, false);
+      if (life.dead && !paused) {
+        const left = (life.respawnAt - performance.now()) / 1000;
+        const sub = lifeDeath.querySelector('.og-death-s');
+        if (sub) sub.textContent = `Respawning in ${Math.max(0, Math.ceil(left))}…`;
+        if (left <= 0) offlineRespawn();
+      }
+      if (playerDead && !paused) {
         player.pitch = THREE.MathUtils.lerp(player.pitch, -0.9, Math.min(1, dt * 2));
         player.applyCamera(engine.camera, 0);
       }
@@ -627,7 +831,7 @@ engine.onUpdate((dt, time) => {
   // Build radar blips & alive counts
   radarBlips.length = 0;
   let tAlive = 0;
-  let ctAlive = onlineGame.active ? (onlineGame.myTeam === 'ct' ? 1 : 0) : 1;
+  let ctAlive = onlineGame.active ? (onlineGame.myTeam === 'ct' ? 1 : 0) : (life.dead ? 0 : 1);
   if (onlineGame.active && onlineGame.myTeam === 't') tAlive = 1;
   for (const t of mapMgr.targets) {
     const alive = t.downTimer <= 0;
@@ -649,8 +853,8 @@ engine.onUpdate((dt, time) => {
   hud.update(dt, {
     fps: engine.fps,
     frameTimeMs: engine.frameTimeMs,
-    hp: onlineGame.active ? Math.max(0, Math.round(onlineGame.hp)) : 100,
-    armor: 100,
+    hp: Math.max(0, Math.round(onlineGame.active ? onlineGame.hp : life.hp)),
+    armor: eco.armor,
     weaponId: viewmodel.activeId,
     slotChoices: viewmodel.ownedSlotChoices,
     ammo: rt.ammo,
@@ -677,5 +881,5 @@ engine.start();
 
 // `?debug` exposes internals for automated browser checks (no effect on normal play)
 if (new URLSearchParams(location.search).has('debug')) {
-  (window as unknown as { __s2: unknown }).__s2 = { viewmodel, engine, player, mapMgr, effects, input, AssetLoader, startMatch, syncWeaponUi, WEAPONS, createTacticalSoldier, online, onlineGame };
+  (window as unknown as { __s2: unknown }).__s2 = { viewmodel, engine, player, mapMgr, effects, input, AssetLoader, startMatch, syncWeaponUi, WEAPONS, createTacticalSoldier, online, onlineGame, life, eco, buyMenu, home, hud };
 }

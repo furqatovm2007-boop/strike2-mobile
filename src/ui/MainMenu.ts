@@ -1,6 +1,7 @@
 import { AudioEngine } from '../audio/AudioEngine';
 import { drawMapPreview, type GameModeId, type MapId } from '../maps/MapBuilder';
 import { GAME_MODES, MAP_METAS } from '../maps/MapManager';
+import { Settings } from '../engine/Settings';
 
 /**
  * CS2 Mobile Play Menu Overlay:
@@ -21,6 +22,7 @@ export class MainMenu {
   onOpenSettings: (() => void) | null = null;
   onOpenLoadout: (() => void) | null = null;
   onOpenOnline: (() => void) | null = null;
+  onBack: (() => void) | null = null;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -52,6 +54,7 @@ export class MainMenu {
     this.root.innerHTML = `
       <div class="mm-shell">
         <header class="mm-header">
+          <button type="button" class="mm-back-btn" id="btn-lobby-back" aria-label="Back">‹</button>
           <div class="mm-brand">
             <span class="mm-logo">STRIKE <b>2</b></span>
             <span class="mm-tag">TACTICAL MOBILE FPS</span>
@@ -68,6 +71,10 @@ export class MainMenu {
           <section class="mm-col mm-col-modes">
             <div class="mm-sec-title">GAME MODE</div>
             <div class="mm-mode-list">${modeHtml}</div>
+            <div class="mm-sec-title">BOT DIFFICULTY</div>
+            <div class="mm-diff">
+              ${(['easy', 'normal', 'hard'] as const).map(d => `<button type="button" class="mm-diff-btn ${d}" data-diff="${d}">${d.toUpperCase()}</button>`).join('')}
+            </div>
           </section>
 
           <section class="mm-col mm-col-maps">
@@ -90,6 +97,11 @@ export class MainMenu {
       AudioEngine.unlock();
       AudioEngine.playUiClick();
       this.onOpenLoadout?.();
+    });
+
+    this.root.querySelector('#btn-lobby-back')?.addEventListener('click', () => {
+      AudioEngine.playUiClick();
+      this.onBack?.();
     });
 
     this.root.querySelector('#btn-lobby-online')?.addEventListener('click', () => {
@@ -134,6 +146,18 @@ export class MainMenu {
       });
     });
 
+    // Bot difficulty (saved)
+    const syncDiff = () => this.root.querySelectorAll('.mm-diff-btn').forEach(b =>
+      b.classList.toggle('active', (b as HTMLElement).dataset.diff === (Settings.data.difficulty ?? 'normal')));
+    this.root.querySelectorAll('.mm-diff-btn').forEach(btn => btn.addEventListener('click', () => {
+      AudioEngine.unlock();
+      AudioEngine.playUiClick();
+      Settings.update({ difficulty: (btn as HTMLElement).dataset.diff as 'easy' | 'normal' | 'hard' });
+      syncDiff();
+      this.syncSelection();
+    }));
+    syncDiff();
+
     // Deploy button
     this.root.querySelector('.mm-deploy-btn')!.addEventListener('click', () => {
       AudioEngine.unlock();
@@ -153,7 +177,7 @@ export class MainMenu {
     });
     const mode = GAME_MODES.find(m => m.id === this.selectedMode)!;
     const map = MAP_METAS.find(m => m.id === this.selectedMap)!;
-    this.summaryEl.innerHTML = `<span class="mm-sum-lbl">READY:</span> <strong>${mode.name}</strong> <span class="mm-sum-dot">·</span> <strong>${map.name}</strong>`;
+    this.summaryEl.innerHTML = `<span class="mm-sum-lbl">READY:</span> <strong>${mode.name}</strong> <span class="mm-sum-dot">·</span> <strong>${map.name}</strong> <span class="mm-sum-dot">·</span> <strong>BOTS: ${(Settings.data.difficulty ?? 'normal').toUpperCase()}</strong>`;
   }
 
   show() {

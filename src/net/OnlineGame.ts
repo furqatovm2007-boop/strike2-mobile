@@ -17,7 +17,10 @@ export interface OnlineDeps {
   hud: Hud;
   /** Loads the map without bots and spawns the local player. */
   startMap: (map: PartyState['map']) => void;
-  spawnPlayer: (x: number, y: number, z: number, yaw: number) => void;
+  /** `first` = start of the match (fresh money); otherwise a respawn after dying. */
+  spawnPlayer: (x: number, y: number, z: number, yaw: number, first: boolean) => void;
+  /** Armor soaks part of a hit; returns the health damage. */
+  absorb: (dmg: number, headshot: boolean) => number;
   /** Local player state for sending. */
   getPlayer: () => { pos: THREE.Vector3; yaw: number; pitch: number; weapon: WeaponId; crouch: boolean };
   setViewmodelVisible: (v: boolean) => void;
@@ -97,7 +100,7 @@ export class OnlineGame {
     this.d.startMap(party.map);
     mapMgr.clearBots();
     for (const m of party.members) this.addMember(m.id, m.name, m.team);
-    this.respawn();
+    this.respawn(true);
     hud.setExternalScore(this.score, this.timeLeft);
     this.ui.classList.remove('hidden');
     this.board.classList.add('hidden');
@@ -168,9 +171,9 @@ export class OnlineGame {
     return best;
   }
 
-  private respawn() {
+  private respawn(first = false) {
     const s = this.pickSpawn();
-    this.d.spawnPlayer(s.x, s.y, s.z, s.yaw);
+    this.d.spawnPlayer(s.x, s.y, s.z, s.yaw, first);
     this.hp = 100;
     this.dead = false;
     this.deathEl.classList.add('hidden');
@@ -254,7 +257,7 @@ export class OnlineGame {
   private takeHit(from: string, dmg: number, hs: boolean, dir: THREE.Vector3) {
     if (this.dead || this.ended) return;
     if (this.teams.get(from) === this.myTeam) return;
-    this.hp -= dmg;
+    this.hp -= this.d.absorb(dmg, hs);
     this.dmgAlpha = Math.min(0.85, this.dmgAlpha + 0.25 + dmg / 200);
     AudioEngine.playHit(hs);
     void dir;

@@ -1,3 +1,4 @@
+import { ICONS } from './Icons';
 import { InputState } from '../engine/InputState';
 import { AudioEngine } from '../audio/AudioEngine';
 import { Settings } from '../engine/Settings';
@@ -44,19 +45,19 @@ export class TouchControls {
     this.root.innerHTML = `
       <div class="touch-pad-left">
         <div class="joy-base" data-drag-id="joy">
-          <div class="joy-sprint-ring">SPRINT</div>
+          <div class="joy-sprint-ring">${ICONS.sprint}</div>
           <div class="joy-stick"></div>
         </div>
       </div>
       <div class="touch-pad-right"></div>
 
-      <button class="tbtn tbtn-fire" data-act="fire" data-drag-id="fire" aria-label="Fire">FIRE</button>
-      <button class="tbtn tbtn-fire-left" data-act="fireLeft" data-drag-id="fireLeft" aria-label="Left Fire">FIRE</button>
-      <button class="tbtn tbtn-scope" data-act="scope" data-drag-id="scope" aria-label="Aim or Heavy Stab">ADS</button>
-      <button class="tbtn tbtn-reload" data-act="reload" data-drag-id="reload" aria-label="Reload">RLD</button>
-      <button class="tbtn tbtn-crouch" data-act="crouch" data-drag-id="crouch" aria-label="Crouch">CRCH</button>
-      <button class="tbtn tbtn-jump" data-act="jump" data-drag-id="jump" aria-label="Jump">JMP</button>
-      <button class="tbtn tbtn-inspect" data-act="inspect" data-drag-id="inspect" aria-label="Inspect Weapon">⟳</button>
+      <button class="tbtn tbtn-fire" data-act="fire" data-drag-id="fire" aria-label="Fire">${ICONS.fire}</button>
+      <button class="tbtn tbtn-fire-left" data-act="fireLeft" data-drag-id="fireLeft" aria-label="Left Fire">${ICONS.fire}</button>
+      <button class="tbtn tbtn-scope" data-act="scope" data-drag-id="scope" aria-label="Aim or Heavy Stab">${ICONS.scope}</button>
+      <button class="tbtn tbtn-reload" data-act="reload" data-drag-id="reload" aria-label="Reload">${ICONS.reload}</button>
+      <button class="tbtn tbtn-crouch" data-act="crouch" data-drag-id="crouch" aria-label="Crouch">${ICONS.crouch}</button>
+      <button class="tbtn tbtn-jump" data-act="jump" data-drag-id="jump" aria-label="Jump">${ICONS.jump}</button>
+      <button class="tbtn tbtn-inspect" data-act="inspect" data-drag-id="inspect" aria-label="Inspect Weapon">${ICONS.inspect}</button>
 
       <div class="touch-editor-bar">
         <div class="te-title">DRAG BUTTONS TO REPOSITION</div>
@@ -98,7 +99,7 @@ export class TouchControls {
 
   /** Updates context-sensitive button labels (e.g. ADS -> STAB when knife is out). */
   setWeaponContext(opts: { isMelee: boolean; isGrenade: boolean }) {
-    this.scopeBtn.textContent = opts.isMelee ? 'STAB' : 'ADS';
+    this.scopeBtn.innerHTML = opts.isMelee ? ICONS.stab : ICONS.scope;
     this.scopeBtn.style.display = opts.isGrenade ? 'none' : 'flex';
     this.reloadBtn.style.display = (opts.isMelee || opts.isGrenade) ? 'none' : 'flex';
   }
