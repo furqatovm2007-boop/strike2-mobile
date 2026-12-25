@@ -276,6 +276,17 @@ export class Hud {
     this.tScoreEl.textContent = '0';
   }
 
+  /** Online matches: team kill totals and match clock come from the network game. */
+  private externalScore: { ct: number; t: number } | null = null;
+  setExternalScore(score: { ct: number; t: number } | null, timeLeft?: number) {
+    this.externalScore = score;
+    if (timeLeft !== undefined) this.roundTime = timeLeft;
+    if (score) {
+      this.ctScoreEl.textContent = String(score.ct);
+      this.tScoreEl.textContent = String(score.t);
+    }
+  }
+
   addScoreKill() {
     this.ctKills++;
     this.ctScoreEl.textContent = String(this.ctKills);
@@ -443,12 +454,15 @@ export class Hud {
 
     // Round clock loop
     this.roundTime -= dt;
-    if (this.roundTime <= 0) this.roundTime = 115;
+    if (this.roundTime <= 0) this.roundTime = this.externalScore ? 0 : 115;
     const sec = Math.max(0, Math.ceil(this.roundTime));
     const mm = Math.floor(sec / 60);
     const ss = sec % 60;
     this.timerEl.textContent = `${mm}:${ss < 10 ? '0' : ''}${ss}`;
-    this.tScoreEl.textContent = '0';
+    if (this.externalScore) {
+      this.ctScoreEl.textContent = String(this.externalScore.ct);
+      this.tScoreEl.textContent = String(this.externalScore.t);
+    } else this.tScoreEl.textContent = '0';
 
     // Update alive icons based on standing soldiers
     const tPips = this.root.querySelectorAll('.t-pips i');

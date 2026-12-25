@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { PhysicsWorld, type Collider } from '../engine/Physics';
 import { texturedMaterial, type TextureKind } from '../textures/ProceduralTextures';
 
-export type MapId = 'dustline' | 'mirage_yard' | 'cargo_aim';
+export type MapId = 'dustline' | 'mirage_yard' | 'cargo_aim' | 'bazaar' | 'office' | 'arena';
 export type GameModeId = 'defusal' | 'tdm' | 'gungame' | 'practice';
 
 export interface SpawnPoint {

@@ -21,6 +21,9 @@ import { SettingsMenu } from './ui/SettingsMenu';
 import { LoadoutMenu, type Loadout } from './ui/LoadoutMenu';
 import './characters/BlockySoldier';
 import { createTacticalSoldier } from './characters/ProceduralSoldier';
+import { online } from './net/Online';
+import { OnlineGame } from './net/OnlineGame';
+import { OnlineMenu } from './ui/OnlineMenu';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -38,6 +41,7 @@ const hud = new Hud(uiRoot);
 const menu = new MainMenu(uiRoot);
 const pauseMenu = new PauseMenu(uiRoot);
 const settingsMenu = new SettingsMenu(uiRoot);
+const onlineMenu = new OnlineMenu(uiRoot, online);
 
 /** Always-carried kit next to the chosen primary + pistol. */
 const KIT: WeaponId[] = ['knife', 'zeus', 'frag', 'flash', 'smoke'];
@@ -92,7 +96,17 @@ function enterMenuMode() {
   pauseMenu.hide();
   touch.setVisible(false);
   engine.viewScene.visible = false;
+  if (onlineGame.active) {
+    // Leaving an online match also leaves the party (others see you go)
+    onlineGame.stop();
+    online.leaveParty();
+  }
   menu.show();
+}
+
+function openOnlineMenu() {
+  menu.hide();
+  onlineMenu.open(() => menu.show());
 }
 
 function openPause() {
@@ -116,10 +130,10 @@ function resumeMatch() {
   desktop.enabled = true;
 }
 
-function startMatch(modeId: GameModeId, mapId: MapId) {
+function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
   activeMode = modeId;
   ggTier = 0;
-  const spawn = mapMgr.loadMap(mapId, modeId);
+  const spawn = mapMgr.loadMap(mapId, modeId, bots);
   effects.clear();
   player.spawn(spawn.x, spawn.y, spawn.z, spawn.yaw);
   hud.resetScore();
@@ -137,6 +151,7 @@ function startMatch(modeId: GameModeId, mapId: MapId) {
   menu.hide();
   pauseMenu.hide();
   settingsMenu.hide();
+  onlineMenu.hide();
   hud.setVisible(true);
   touch.setVisible(touchToggleState);
   desktop.enabled = true;
@@ -144,6 +159,47 @@ function startMatch(modeId: GameModeId, mapId: MapId) {
   hud.showToast(`${mapMgr.currentMap?.meta.name ?? mapId.toUpperCase()} · ${modeId.toUpperCase()}`);
   AudioEngine.playRadio('round_start');
 }
+
+const onlineGame = new OnlineGame({
+  net: online,
+  mapMgr,
+  effects,
+  hud,
+  startMap: map => startMatch('tdm', map, false),
+  spawnPlayer: (x, y, z, yaw) => {
+    player.spawn(x, y, z, yaw);
+    applyLoadout();
+    syncWeaponUi();
+  },
+  getPlayer: () => ({ pos: player.pos, yaw: player.yaw, pitch: player.pitch, weapon: viewmodel.activeId, crouch: player.crouchT > 0.5 }),
+  setViewmodelVisible: v => { engine.viewScene.visible = v; },
+  exitToMenu: () => {
+    enterMenuMode();
+    menu.hide();
+    onlineMenu.open(() => menu.show());
+  },
+  onLocalKill: () => registerKill(),
+}, uiRoot);
+
+online.onMessage = m => onlineGame.handle(m);
+online.onKicked = reason => {
+  if (onlineGame.active) {
+    onlineGame.stop();
+    enterMenuMode();
+    menu.hide();
+    onlineMenu.open(() => menu.show());
+  }
+  hud.showToast(reason);
+  if (onlineMenu.isOpen) onlineMenu.render();
+};
+onlineMenu.onAcceptInvite = code => {
+  if (onlineGame.active) { onlineGame.stop(); online.leaveParty(); }
+  if (!inMenu) enterMenuMode();
+  menu.hide();
+  onlineMenu.acceptFromGame(code, () => menu.show());
+};
+// Register under our friend code right away so friends can see us and send invites
+online.connect().catch(() => { /* shown in the Friends screen */ });
 
 function registerKill() {
   hud.addScoreKill();
@@ -184,6 +240,17 @@ menu.onPreviewMap = mapId => {
   orbitAngle = 0.55;
 };
 menu.onStartMatch = (modeId, mapId) => startMatch(modeId, mapId);
+menu.onOpenOnline = () => openOnlineMenu();
+{
+  const joinCode = new URLSearchParams(location.search).get('join');
+  if (joinCode) {
+    menu.hide();
+    onlineMenu.autoJoin(joinCode, () => menu.show());
+    const rest = new URLSearchParams(location.search);
+    rest.delete('join');
+    history.replaceState(null, '', location.pathname + (rest.toString() ? `?${rest}` : ''));
+  }
+}
 menu.onOpenLoadout = () => {
   menu.hide();
   loadoutMenu.open(currentLoadout(), l => {
@@ -272,9 +339,10 @@ player.onFootstep = (_surf, loud) => AudioEngine.playFootstep(loud);
 player.onLand = impact => AudioEngine.playLand(impact);
 effects.onShellBounce = () => AudioEngine.playShellClink();
 effects.onGrenadeBounce = () => AudioEngine.playGrenadeBounce();
-effects.onFragExplode = pos => {
+effects.onFragExplode = (pos, remote) => {
   AudioEngine.playExplosion();
   engine.punchFov(2.8);
+  if (remote) return; // the thrower's game applies the damage
   for (const t of mapMgr.targets) {
     if (t.downTimer <= 0 && t.group.position.distanceTo(pos) < 5.5) {
       const blastDir = t.group.position.clone().sub(pos).normalize();
@@ -283,7 +351,7 @@ effects.onFragExplode = pos => {
     }
   }
 };
-effects.onFlashExplode = pos => {
+effects.onFlashExplode = (pos, _remote) => {
   AudioEngine.playFlashbang();
   const eye = engine.camera.position;
   const dist = eye.distanceTo(pos);
@@ -348,6 +416,7 @@ viewmodel.onFireShot = (id, yawKick, pitchKick, spread) => {
     const endPoint = targetHit
       ? targetHit.point
       : (worldHit ? worldHit.point : origin.clone().addScaledVector(dir, Math.min(maxRange, 90)));
+    if (p === 0) onlineGame.localShot(muzzleWorld, endPoint, id);
     if (id === 'zeus') effects.spawnTracer(muzzleWorld, endPoint, 0x8fd8ff);
     else if (p < 3) effects.spawnTracer(muzzleWorld, endPoint);
 
@@ -408,6 +477,7 @@ mapMgr.sightBlocker = (from, to) => effects.smokeBlocks(from, to);
 viewmodel.onThrowGrenade = type => {
   const origin = engine.camera.position.clone().addScaledVector(player.aimDirection(), 0.45);
   effects.spawnGrenade(type, origin, player.aimDirection());
+  onlineGame.localNade(type, origin, player.aimDirection());
 };
 
 const radarBlips: RadarBlip[] = [];
@@ -415,6 +485,7 @@ const tmpToEnemy = new THREE.Vector3();
 const tmpAimDir = new THREE.Vector3();
 
 function isEnemy(team: 'ct' | 't') {
+  if (onlineGame.active) return onlineGame.isEnemyTeam(team);
   return activeMode === 'gungame' ? true : team === 't';
 }
 
@@ -439,7 +510,17 @@ engine.onUpdate((dt, time) => {
     return;
   }
 
-  if (paused) {
+  if (paused || (onlineGame.active && onlineGame.dead)) {
+    // Online matches keep running behind the pause menu / death screen
+    if (onlineGame.active) {
+      onlineGame.update(dt);
+      effects.update(dt);
+      mapMgr.update(dt, time, player.pos, false);
+      if (onlineGame.dead && !paused) {
+        player.pitch = THREE.MathUtils.lerp(player.pitch, -0.9, Math.min(1, dt * 2));
+        player.applyCamera(engine.camera, 0);
+      }
+    }
     input.endFrame();
     return;
   }
@@ -541,11 +622,13 @@ engine.onUpdate((dt, time) => {
 
   effects.update(dt);
   mapMgr.update(dt, time, player.pos, false);
+  onlineGame.update(dt);
 
   // Build radar blips & alive counts
   radarBlips.length = 0;
   let tAlive = 0;
-  let ctAlive = 1;
+  let ctAlive = onlineGame.active ? (onlineGame.myTeam === 'ct' ? 1 : 0) : 1;
+  if (onlineGame.active && onlineGame.myTeam === 't') tAlive = 1;
   for (const t of mapMgr.targets) {
     const alive = t.downTimer <= 0;
     if (alive) {
@@ -557,7 +640,7 @@ engine.onUpdate((dt, time) => {
       z: t.group.position.z,
       team: t.soldier.team,
       alive,
-      spotted: isEnemy(t.soldier.team),
+      spotted: onlineGame.active ? !isEnemy(t.soldier.team) && t.group.visible : isEnemy(t.soldier.team),
     });
   }
 
@@ -566,7 +649,7 @@ engine.onUpdate((dt, time) => {
   hud.update(dt, {
     fps: engine.fps,
     frameTimeMs: engine.frameTimeMs,
-    hp: 100,
+    hp: onlineGame.active ? Math.max(0, Math.round(onlineGame.hp)) : 100,
     armor: 100,
     weaponId: viewmodel.activeId,
     slotChoices: viewmodel.ownedSlotChoices,
@@ -594,5 +677,5 @@ engine.start();
 
 // `?debug` exposes internals for automated browser checks (no effect on normal play)
 if (new URLSearchParams(location.search).has('debug')) {
-  (window as unknown as { __s2: unknown }).__s2 = { viewmodel, engine, player, mapMgr, effects, input, AssetLoader, startMatch, syncWeaponUi, WEAPONS, createTacticalSoldier };
+  (window as unknown as { __s2: unknown }).__s2 = { viewmodel, engine, player, mapMgr, effects, input, AssetLoader, startMatch, syncWeaponUi, WEAPONS, createTacticalSoldier, online, onlineGame };
 }

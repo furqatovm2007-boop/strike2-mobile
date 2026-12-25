@@ -56,3 +56,6 @@ CC BY 4.0 and CC BY-SA 4.0 require these credits to stay visible to players (for
   downloadable asset, and only if it was obtained under that licence.
 - Not included because they are non-commercial (NC) licences: P90, HE grenade, molotov, decoy. The HE grenade and
   knife therefore still use the drawn-in-code models.
+
+## Code libraries
+- **PeerJS** (online play) — MIT licence, https://github.com/peers/peerjs

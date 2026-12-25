@@ -20,6 +20,7 @@ export class MainMenu {
   onStartMatch: ((modeId: GameModeId, mapId: MapId) => void) | null = null;
   onOpenSettings: (() => void) | null = null;
   onOpenLoadout: (() => void) | null = null;
+  onOpenOnline: (() => void) | null = null;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -57,6 +58,7 @@ export class MainMenu {
           </div>
           <div class="mm-header-right">
             <span class="mm-header-hint">SELECT MODE &amp; MAP</span>
+            <button type="button" class="mm-settings-btn mm-online-btn" id="btn-lobby-online">👥 FRIENDS / ONLINE</button>
             <button type="button" class="mm-settings-btn" id="btn-lobby-loadout">🔫 LOADOUT</button>
             <button type="button" class="mm-settings-btn" id="btn-lobby-settings">⚙ SETTINGS</button>
           </div>
@@ -88,6 +90,12 @@ export class MainMenu {
       AudioEngine.unlock();
       AudioEngine.playUiClick();
       this.onOpenLoadout?.();
+    });
+
+    this.root.querySelector('#btn-lobby-online')?.addEventListener('click', () => {
+      AudioEngine.unlock();
+      AudioEngine.playUiClick();
+      this.onOpenOnline?.();
     });
 
     this.root.querySelector('#btn-lobby-settings')?.addEventListener('click', () => {

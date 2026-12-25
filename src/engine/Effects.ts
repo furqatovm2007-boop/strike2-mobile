@@ -53,6 +53,8 @@ export interface ThrownGrenade {
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   fuse: number;
+  /** Thrown by another online player: visuals only, damage is applied by the thrower. */
+  remote?: boolean;
 }
 
 /**
@@ -91,8 +93,8 @@ export class EffectsManager {
 
   onShellBounce: (() => void) | null = null;
   onGrenadeBounce: ((pos: THREE.Vector3) => void) | null = null;
-  onFragExplode: ((pos: THREE.Vector3) => void) | null = null;
-  onFlashExplode: ((pos: THREE.Vector3) => void) | null = null;
+  onFragExplode: ((pos: THREE.Vector3, remote: boolean) => void) | null = null;
+  onFlashExplode: ((pos: THREE.Vector3, remote: boolean) => void) | null = null;
   onSmokePop: ((pos: THREE.Vector3) => void) | null = null;
 
   constructor(private scene: THREE.Scene, private physics: PhysicsWorld) {
@@ -357,7 +359,7 @@ export class EffectsManager {
     }
   }
 
-  spawnGrenade(type: GrenadeType, origin: THREE.Vector3, dir: THREE.Vector3) {
+  spawnGrenade(type: GrenadeType, origin: THREE.Vector3, dir: THREE.Vector3, remote = false) {
     const g = new THREE.Group();
     const body = new THREE.Mesh(
       new THREE.CylinderGeometry(0.055, 0.055, 0.14, 10),
@@ -374,7 +376,7 @@ export class EffectsManager {
 
     const vel = dir.clone().multiplyScalar(14.5);
     vel.y += 3.6;
-    this.grenades.push({ type, mesh: g, pos: origin.clone(), vel, fuse: type === 'flash' ? 1.45 : type === 'smoke' ? 1.7 : 1.9 });
+    this.grenades.push({ type, mesh: g, pos: origin.clone(), vel, fuse: type === 'flash' ? 1.45 : type === 'smoke' ? 1.7 : 1.9, remote });
   }
 
   update(dt: number) {
@@ -491,12 +493,12 @@ export class EffectsManager {
         this.scene.remove(g.mesh);
         if (g.type === 'frag') {
           this.spawnExplosion(g.pos);
-          this.onFragExplode?.(g.pos);
+          this.onFragExplode?.(g.pos, !!g.remote);
         } else if (g.type === 'smoke') {
           this.spawnSmoke(g.pos);
         } else {
           this.spawnExplosion(g.pos, 0xffffff);
-          this.onFlashExplode?.(g.pos);
+          this.onFlashExplode?.(g.pos, !!g.remote);
         }
         this.grenades.splice(i, 1);
       }

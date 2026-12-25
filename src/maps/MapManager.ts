@@ -1,3 +1,4 @@
+import { buildBazaar, buildOffice, buildArena, BAZAAR_META, OFFICE_META, ARENA_META } from './NewMaps';
 import * as THREE from 'three';
 import { Engine } from '../engine/Engine';
 import { PhysicsWorld } from '../engine/Physics';
@@ -46,6 +47,9 @@ export const MAP_METAS: MapMeta[] = [
   DUSTLINE_META,
   MIRAGE_YARD_META,
   CARGO_AIM_META,
+  BAZAAR_META,
+  OFFICE_META,
+  ARENA_META,
 ];
 
 export interface BotTarget {
@@ -60,6 +64,32 @@ export interface BotTarget {
   fireCd: number;
   spawnPos: THREE.Vector3;
   spawnYaw: number;
+  /** Online player driven by network state instead of AI. */
+  remoteId?: string;
+  netPos?: THREE.Vector3;
+  netYaw?: number;
+  netPitch?: number;
+}
+
+function makeNameTag(name: string, team: 'ct' | 't') {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const g = c.getContext('2d')!;
+  g.font = 'bold 34px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineWidth = 6;
+  g.strokeStyle = 'rgba(0,0,0,0.75)';
+  g.strokeText(name, 128, 32);
+  g.fillStyle = team === 'ct' ? '#8cc8ff' : '#ffc37a';
+  g.fillText(name, 128, 32);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sprite.scale.set(1.1, 0.275, 1);
+  sprite.position.y = 2.25;
+  sprite.renderOrder = 10;
+  return sprite;
 }
 
 /**
@@ -85,7 +115,7 @@ export class MapManager {
   }
 
   /** Builds and activates a map + mode, returning the player spawn point. */
-  loadMap(mapId: MapId, modeId: GameModeId): SpawnPoint {
+  loadMap(mapId: MapId, modeId: GameModeId, bots = true): SpawnPoint {
     // Clean old map group
     if (this.currentMap) {
       this.engine.scene.remove(this.currentMap.group);
@@ -98,6 +128,9 @@ export class MapManager {
     let built: BuiltMap;
     if (mapId === 'mirage_yard') built = buildMirageYard(this.physics);
     else if (mapId === 'cargo_aim') built = buildCargoAim(this.physics);
+    else if (mapId === 'bazaar') built = buildBazaar(this.physics);
+    else if (mapId === 'office') built = buildOffice(this.physics);
+    else if (mapId === 'arena') built = buildArena(this.physics);
     else built = buildDustline(this.physics);
 
     this.currentMap = built;
@@ -117,7 +150,7 @@ export class MapManager {
     this.engine.scene.fog = new THREE.FogExp2(m.fogColor, m.fogDensity);
 
     // Spawn articulated bots tuned to mode
-    this.spawnBotsForMode(built, modeId);
+    if (bots) this.spawnBotsForMode(built, modeId);
 
     // Return appropriate player spawn
     const spawn = modeId === 'gungame'
@@ -172,6 +205,59 @@ export class MapManager {
     }
   }
 
+  /** Adds an online player's body; its pose follows `netPos/netYaw/netPitch`. */
+  addRemote(id: string, team: 'ct' | 't', variant: number, name: string, showTag: boolean): BotTarget | null {
+    if (!this.currentMap) return null;
+    this.removeRemote(id);
+    const soldier = createTacticalSoldier(team, variant);
+    const group = soldier.root;
+    if (showTag) group.add(makeNameTag(name, team));
+    group.visible = false; // until the first state packet arrives
+    this.currentMap.group.add(group);
+    const t: BotTarget = {
+      soldier, group, hp: 100, maxHp: 100, downTimer: 0, waypoints: [], wpIndex: 0, pauseTimer: 0, fireCd: 0,
+      spawnPos: new THREE.Vector3(), spawnYaw: 0,
+      remoteId: id, netPos: new THREE.Vector3(), netYaw: 0, netPitch: 0,
+    };
+    for (const hm of soldier.hitMeshes) hm.userData.target = t;
+    this.targets.push(t);
+    return t;
+  }
+
+  removeRemote(id: string) {
+    const i = this.targets.findIndex(t => t.remoteId === id);
+    if (i < 0) return;
+    this.currentMap?.group.remove(this.targets[i].group);
+    this.targets.splice(i, 1);
+  }
+
+  clearBots() {
+    for (const t of this.targets) this.currentMap?.group.remove(t.group);
+    this.targets.length = 0;
+  }
+
+  /** Called instead of applying damage when an online player is hit (their game decides). */
+  onRemoteDamage: ((target: BotTarget, dmg: number, headshot: boolean, dir: THREE.Vector3) => void) | null = null;
+
+  private updateRemote(t: BotTarget, dt: number, time: number) {
+    const s = t.soldier;
+    if (t.downTimer > 0) {
+      s.velocity.set(0, 0, 0);
+      s.update(dt, time);
+      return;
+    }
+    const k = Math.min(1, dt * 14);
+    const p = t.group.position;
+    const dx = t.netPos!.x - p.x, dz = t.netPos!.z - p.z;
+    if (dx * dx + dz * dz > 25) p.copy(t.netPos!); // teleport (respawn)
+    else p.lerp(t.netPos!, k);
+    s.velocity.set(dx * 10, 0, dz * 10).clampLength(0, 6);
+    t.group.rotation.y += this.shortestAngleDiff(t.group.rotation.y, t.netYaw!) * k;
+    s.aimYawOffset = 0;
+    s.aimPitch = THREE.MathUtils.clamp(t.netPitch!, -0.6, 0.6);
+    s.update(dt, time);
+  }
+
   getZoneName(x: number, z: number): string {
     if (!this.currentMap) return 'STRIKE 2';
     for (const zn of this.currentMap.zones) {
@@ -197,6 +283,10 @@ export class MapManager {
 
   damageTarget(target: BotTarget, dmg: number, hitDir?: THREE.Vector3, headshot = false) {
     if (target.downTimer > 0) return false;
+    if (target.remoteId) {
+      this.onRemoteDamage?.(target, dmg, headshot, hitDir ?? new THREE.Vector3());
+      return false;
+    }
     target.hp -= dmg;
     if (target.hp <= 0) {
       target.hp = 0;
@@ -231,6 +321,10 @@ export class MapManager {
   update(dt: number, time: number, playerPos?: THREE.Vector3, menuMode = false) {
     for (const t of this.targets) {
       const s = t.soldier;
+      if (t.remoteId) {
+        this.updateRemote(t, dt, time);
+        continue;
+      }
 
       if (t.downTimer > 0) {
         t.downTimer -= dt;
