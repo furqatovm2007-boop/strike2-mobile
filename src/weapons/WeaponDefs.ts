@@ -1,4 +1,11 @@
-export type WeaponId = 'ak47' | 'm4a4' | 'm4a1s' | 'awp' | 'deagle' | 'usps' | 'knife' | 'frag' | 'flash';
+export type WeaponId =
+  | 'ak47' | 'm4a4' | 'm4a1s' | 'galil' | 'famas' | 'sg553' | 'aug'
+  | 'awp' | 'ssg08' | 'g3sg1'
+  | 'mp9' | 'mac10' | 'ump45' | 'mp5sd' | 'bizon'
+  | 'nova' | 'xm1014' | 'mag7' | 'sawedoff'
+  | 'deagle' | 'usps' | 'glock' | 'p2000' | 'p250' | 'fiveseven' | 'cz75' | 'tec9'
+  | 'knife' | 'zeus' | 'frag' | 'flash' | 'smoke';
+export type WeaponCategory = 'rifle' | 'sniper' | 'smg' | 'shotgun' | 'pistol' | 'melee' | 'grenade';
 export type WeaponSlot = 1 | 2 | 3 | 4;
 
 export interface WeaponDef {
@@ -23,7 +30,17 @@ export interface WeaponDef {
   scopeZoom?: number; // 1 = none, 2.4 = 2x sniper scope
   silenced?: boolean;
   melee?: boolean;
-  grenade?: 'frag' | 'flash';
+  grenade?: 'frag' | 'flash' | 'smoke';
+  /** Buy-menu / loadout category (defaults from slot when omitted). */
+  category?: WeaponCategory;
+  /** Shotguns: pellets per shot (each pellet deals `damage`, spread by `baseSpread`). */
+  pellets?: number;
+  /** Max effective range in metres (Zeus taser). Hits beyond it do nothing. */
+  range?: number;
+  /** Damage falloff start in metres (shotguns/SMGs); damage scales down to 35 % at 3x this distance. */
+  falloff?: number;
+  /** Half-width (m) of the strip behind the sight that must be clear when aiming (wider = look over carry handles). */
+  adsClearWidth?: number;
   killReward: number;
   /** Spray recoil table: [yawDeg, pitchDeg] per shot in burst. */
   recoilPattern: [number, number][];
@@ -37,6 +54,29 @@ export interface WeaponDef {
   adsRot?: [number, number, number];
 }
 
+
+// Shared viewmodel poses: every *_fp.glb is pivoted so its grip lands on the same hand anchor per class
+const POSE_RIFLE = { viewOffset: [0.150, -0.112, -0.36] as [number, number, number], viewRot: [0.02, 0.065, 0] as [number, number, number] };
+const POSE_SMG = { viewOffset: [0.148, -0.112, -0.34] as [number, number, number], viewRot: [0.02, 0.07, 0] as [number, number, number] };
+const POSE_PISTOL = { viewOffset: [0.152, -0.128, -0.34] as [number, number, number], viewRot: [0.02, 0.065, 0] as [number, number, number] };
+const R_RIFLE: [number, number][] = [[0, 0.8], [0.08, 1.15], [-0.12, 1.4], [0.2, 1.5], [0.42, 1.3], [0.6, 1.0], [0.45, 0.65], [-0.3, 0.45], [-0.7, 0.3], [-0.6, 0.25], [0.2, 0.25], [0.55, 0.2]];
+const R_SMG: [number, number][] = [[0, 0.5], [0.05, 0.7], [-0.1, 0.85], [0.15, 0.9], [0.3, 0.75], [0.2, 0.55], [-0.2, 0.45], [-0.35, 0.35], [0.1, 0.3], [0.3, 0.3]];
+const R_PISTOL: [number, number][] = [[0, 1.1], [0.12, 1.3], [-0.12, 1.4], [0.18, 1.3]];
+
+type GunSpec = Omit<WeaponDef, 'headshotMult' | 'killReward' | 'viewOffset' | 'viewRot' | 'recoilPattern'> &
+  Partial<Pick<WeaponDef, 'headshotMult' | 'killReward' | 'viewOffset' | 'viewRot' | 'recoilPattern'>>;
+function gun(spec: GunSpec): WeaponDef {
+  const cat = spec.category ?? 'rifle';
+  const pose = cat === 'pistol' ? POSE_PISTOL : cat === 'smg' ? POSE_SMG : POSE_RIFLE;
+  return {
+    headshotMult: 4.0,
+    killReward: cat === 'smg' ? 600 : cat === 'shotgun' ? 900 : cat === 'sniper' ? 100 : 300,
+    recoilPattern: cat === 'pistol' ? R_PISTOL : cat === 'smg' ? R_SMG : cat === 'shotgun' ? [[0, 3.2]] : cat === 'sniper' ? [[0, 3.6]] : R_RIFLE,
+    ...pose,
+    ...spec,
+  };
+}
+
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   ak47: {
     id: 'ak47', name: 'AK-47', shortName: 'AK-47', slot: 1, price: 2700,
@@ -48,7 +88,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
       [0.7, 1.2], [0.95, 0.9], [0.85, 0.6], [0.3, 0.4], [-0.55, 0.35],
       [-0.95, 0.25], [-1.1, 0.2], [-0.85, 0.15], [-0.25, 0.2], [0.6, 0.25],
     ],
-    viewOffset: [0.155, -0.126, -0.39],
+    viewOffset: [0.150, -0.112, -0.36],
     viewRot: [0.02, 0.065, 0],
   },
   m4a4: {
@@ -78,7 +118,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
       [0.5, 0.75], [0.4, 0.45], [-0.2, 0.35], [-0.55, 0.25], [-0.5, 0.2],
       [0.1, 0.2], [0.45, 0.2],
     ],
-    viewOffset: [0.155, -0.124, -0.39],
+    viewOffset: [0.150, -0.112, -0.36],
     viewRot: [0.02, 0.065, 0],
   },
   awp: {
@@ -88,7 +128,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeed: 0.80, baseSpread: 0.0008, noscopeSpread: 0.068, moveSpread: 0.085,
     scopeZoom: 2.4, killReward: 100,
     recoilPattern: [[0, 4.2]],
-    viewOffset: [0.162, -0.130, -0.41],
+    viewOffset: [0.150, -0.112, -0.36],
     viewRot: [0.02, 0.06, 0],
   },
   deagle: {
@@ -136,6 +176,99 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     viewOffset: [0.17, -0.138, -0.33],
     viewRot: [0.04, 0.08, 0],
   },
+  // ---- Rifles ----
+  galil: gun({ id: 'galil', name: 'Galil AR', shortName: 'GALIL', slot: 1, category: 'rifle', price: 1800,
+    damage: 30, armorPen: 0.77, rpm: 666, auto: true, magSize: 35, reserveMax: 90, reloadTime: 3.0,
+    moveSpeed: 0.88, baseSpread: 0.0055, moveSpread: 0.05 }),
+  famas: gun({ id: 'famas', name: 'FAMAS', shortName: 'FAMAS', slot: 1, category: 'rifle', price: 2050,
+    damage: 30, armorPen: 0.70, rpm: 666, auto: true, magSize: 25, reserveMax: 90, reloadTime: 3.3,
+    moveSpeed: 0.88, baseSpread: 0.005, moveSpread: 0.048, adsClearWidth: 0.04 }),
+  sg553: gun({ id: 'sg553', name: 'SG 553', shortName: 'SG 553', slot: 1, category: 'rifle', price: 3000,
+    damage: 30, armorPen: 1.0, rpm: 545, auto: true, magSize: 30, reserveMax: 90, reloadTime: 2.8,
+    moveSpeed: 0.84, baseSpread: 0.0045, moveSpread: 0.05 }),
+  aug: gun({ id: 'aug', name: 'AUG', shortName: 'AUG', slot: 1, category: 'rifle', price: 3300,
+    damage: 28, armorPen: 0.90, rpm: 600, auto: true, magSize: 30, reserveMax: 90, reloadTime: 3.8,
+    moveSpeed: 0.87, baseSpread: 0.0042, moveSpread: 0.046 }),
+  // ---- Snipers (scope overlay like the AWP) ----
+  ssg08: gun({ id: 'ssg08', name: 'SSG 08', shortName: 'SSG 08', slot: 1, category: 'sniper', price: 1700,
+    damage: 88, armorPen: 0.85, rpm: 48, auto: false, magSize: 10, reserveMax: 90, reloadTime: 3.7,
+    moveSpeed: 0.92, baseSpread: 0.0009, noscopeSpread: 0.05, moveSpread: 0.03, scopeZoom: 2.4 }),
+  g3sg1: gun({ id: 'g3sg1', name: 'G3SG1', shortName: 'G3SG1', slot: 1, category: 'sniper', price: 5000,
+    damage: 80, armorPen: 0.83, rpm: 240, auto: true, magSize: 20, reserveMax: 90, reloadTime: 4.7,
+    moveSpeed: 0.8, baseSpread: 0.0012, noscopeSpread: 0.06, moveSpread: 0.07, scopeZoom: 2.2, recoilPattern: [[0, 1.6], [0.2, 1.8], [-0.2, 1.9]] }),
+  // ---- SMGs ----
+  mp9: gun({ id: 'mp9', name: 'MP9', shortName: 'MP9', slot: 1, category: 'smg', price: 1250,
+    damage: 26, armorPen: 0.60, rpm: 857, auto: true, magSize: 30, reserveMax: 120, reloadTime: 2.1,
+    moveSpeed: 0.96, baseSpread: 0.006, moveSpread: 0.03, falloff: 18 }),
+  mac10: gun({ id: 'mac10', name: 'MAC-10', shortName: 'MAC-10', slot: 1, category: 'smg', price: 1050,
+    damage: 29, armorPen: 0.57, rpm: 800, auto: true, magSize: 30, reserveMax: 100, reloadTime: 2.6,
+    moveSpeed: 0.96, baseSpread: 0.0075, moveSpread: 0.03, falloff: 15 }),
+  ump45: gun({ id: 'ump45', name: 'UMP-45', shortName: 'UMP-45', slot: 1, category: 'smg', price: 1200,
+    damage: 35, armorPen: 0.65, rpm: 666, auto: true, magSize: 25, reserveMax: 100, reloadTime: 3.5,
+    moveSpeed: 0.92, baseSpread: 0.0065, moveSpread: 0.032, falloff: 16 }),
+  mp5sd: gun({ id: 'mp5sd', name: 'MP5-SD', shortName: 'MP5-SD', slot: 1, category: 'smg', price: 1500,
+    damage: 27, armorPen: 0.63, rpm: 750, auto: true, magSize: 30, reserveMax: 120, reloadTime: 2.6,
+    moveSpeed: 0.94, baseSpread: 0.0055, moveSpread: 0.028, silenced: true, falloff: 18 }),
+  bizon: gun({ id: 'bizon', name: 'PP-Bizon', shortName: 'BIZON', slot: 1, category: 'smg', price: 1400,
+    damage: 27, armorPen: 0.58, rpm: 750, auto: true, magSize: 64, reserveMax: 120, reloadTime: 2.4,
+    moveSpeed: 0.96, baseSpread: 0.0075, moveSpread: 0.032, falloff: 14 }),
+  // ---- Shotguns (pellets) ----
+  nova: gun({ id: 'nova', name: 'Nova', shortName: 'NOVA', slot: 1, category: 'shotgun', price: 1050,
+    damage: 24, pellets: 9, armorPen: 0.5, rpm: 68, auto: false, magSize: 8, reserveMax: 32, reloadTime: 3.6,
+    moveSpeed: 0.92, baseSpread: 0.042, moveSpread: 0.02, falloff: 8, headshotMult: 2,
+    viewOffset: [0.15, -0.072, -0.4] }),
+  xm1014: gun({ id: 'xm1014', name: 'XM1014', shortName: 'XM1014', slot: 1, category: 'shotgun', price: 2000,
+    damage: 18, pellets: 6, armorPen: 0.8, rpm: 171, auto: true, magSize: 7, reserveMax: 32, reloadTime: 3.4,
+    moveSpeed: 0.86, baseSpread: 0.045, moveSpread: 0.02, falloff: 8, headshotMult: 2 }),
+  mag7: gun({ id: 'mag7', name: 'MAG-7', shortName: 'MAG-7', slot: 1, category: 'shotgun', price: 1300,
+    damage: 28, pellets: 8, armorPen: 0.75, rpm: 71, auto: false, magSize: 5, reserveMax: 32, reloadTime: 2.5,
+    moveSpeed: 0.90, baseSpread: 0.036, moveSpread: 0.02, falloff: 9, headshotMult: 2 }),
+  sawedoff: gun({ id: 'sawedoff', name: 'Sawed-Off', shortName: 'SAWED-OFF', slot: 1, category: 'shotgun', price: 1100,
+    damage: 30, pellets: 8, armorPen: 0.75, rpm: 71, auto: false, magSize: 7, reserveMax: 32, reloadTime: 3.6,
+    moveSpeed: 0.92, baseSpread: 0.055, moveSpread: 0.02, falloff: 6, headshotMult: 2,
+    viewOffset: [0.15, -0.08, -0.38] }),
+  // ---- Pistols ----
+  glock: gun({ id: 'glock', name: 'Glock-18', shortName: 'GLOCK', slot: 2, category: 'pistol', price: 200,
+    damage: 30, armorPen: 0.47, rpm: 400, auto: false, magSize: 20, reserveMax: 120, reloadTime: 2.2,
+    moveSpeed: 1.0, baseSpread: 0.0055, moveSpread: 0.03 }),
+  p2000: gun({ id: 'p2000', name: 'P2000', shortName: 'P2000', slot: 2, category: 'pistol', price: 200,
+    damage: 35, armorPen: 0.5, rpm: 352, auto: false, magSize: 13, reserveMax: 52, reloadTime: 2.2,
+    moveSpeed: 1.0, baseSpread: 0.0045, moveSpread: 0.028 }),
+  p250: gun({ id: 'p250', name: 'P250', shortName: 'P250', slot: 2, category: 'pistol', price: 300,
+    damage: 38, armorPen: 0.64, rpm: 400, auto: false, magSize: 13, reserveMax: 26, reloadTime: 2.2,
+    moveSpeed: 1.0, baseSpread: 0.005, moveSpread: 0.03 }),
+  fiveseven: gun({ id: 'fiveseven', name: 'Five-SeveN', shortName: 'FIVE-SEVEN', slot: 2, category: 'pistol', price: 500,
+    damage: 32, armorPen: 0.91, rpm: 400, auto: false, magSize: 20, reserveMax: 100, reloadTime: 2.2,
+    moveSpeed: 1.0, baseSpread: 0.005, moveSpread: 0.03 }),
+  cz75: gun({ id: 'cz75', name: 'CZ75-Auto', shortName: 'CZ75', slot: 2, category: 'pistol', price: 500,
+    damage: 31, armorPen: 0.78, rpm: 600, auto: true, magSize: 12, reserveMax: 12, reloadTime: 2.7,
+    moveSpeed: 0.97, baseSpread: 0.006, moveSpread: 0.032 }),
+  tec9: gun({ id: 'tec9', name: 'Tec-9', shortName: 'TEC-9', slot: 2, category: 'pistol', price: 500,
+    damage: 33, armorPen: 0.9, rpm: 500, auto: false, magSize: 18, reserveMax: 90, reloadTime: 2.5,
+    moveSpeed: 1.0, baseSpread: 0.0065, moveSpread: 0.034 }),
+  // ---- Equipment ----
+  zeus: gun({ id: 'zeus', name: 'Zeus x27', shortName: 'ZEUS', slot: 3, category: 'pistol', price: 200,
+    damage: 500, armorPen: 1, rpm: 60, auto: false, magSize: 1, reserveMax: 0, reloadTime: 0,
+    moveSpeed: 1.0, baseSpread: 0.002, moveSpread: 0.01, range: 4.6, headshotMult: 1, killReward: 0, recoilPattern: [[0, 0.6]] }),
+  smoke: {
+    id: 'smoke', name: 'Smoke Grenade', shortName: 'SMOKE', slot: 4, price: 300, category: 'grenade',
+    damage: 0, headshotMult: 1, armorPen: 0,
+    rpm: 60, auto: false, magSize: 1, reserveMax: 0, reloadTime: 0,
+    moveSpeed: 1.05, baseSpread: 0, moveSpread: 0, grenade: 'smoke', killReward: 0,
+    recoilPattern: [[0, 0]],
+    viewOffset: [0.17, -0.138, -0.33],
+    viewRot: [0.04, 0.08, 0],
+  },
 };
 
-export const WEAPON_LIST: WeaponId[] = ['ak47', 'm4a4', 'm4a1s', 'awp', 'deagle', 'usps', 'knife', 'frag', 'flash'];
+export const WEAPON_LIST = Object.keys(WEAPONS) as WeaponId[];
+
+/** Category of a weapon (explicit, or derived from its slot). */
+export function weaponCategory(id: WeaponId): WeaponCategory {
+  const d = WEAPONS[id];
+  if (d.category) return d.category;
+  if (d.melee) return 'melee';
+  if (d.grenade) return 'grenade';
+  if (d.scopeZoom) return 'sniper';
+  return d.slot === 2 ? 'pistol' : 'rifle';
+}

@@ -19,6 +19,7 @@ export class MainMenu {
   onPreviewMap: ((mapId: MapId) => void) | null = null;
   onStartMatch: ((modeId: GameModeId, mapId: MapId) => void) | null = null;
   onOpenSettings: (() => void) | null = null;
+  onOpenLoadout: (() => void) | null = null;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -56,6 +57,7 @@ export class MainMenu {
           </div>
           <div class="mm-header-right">
             <span class="mm-header-hint">SELECT MODE &amp; MAP</span>
+            <button type="button" class="mm-settings-btn" id="btn-lobby-loadout">🔫 LOADOUT</button>
             <button type="button" class="mm-settings-btn" id="btn-lobby-settings">⚙ SETTINGS</button>
           </div>
         </header>
@@ -81,6 +83,12 @@ export class MainMenu {
 
     parent.appendChild(this.root);
     this.summaryEl = this.root.querySelector('.mm-summary')!;
+
+    this.root.querySelector('#btn-lobby-loadout')?.addEventListener('click', () => {
+      AudioEngine.unlock();
+      AudioEngine.playUiClick();
+      this.onOpenLoadout?.();
+    });
 
     this.root.querySelector('#btn-lobby-settings')?.addEventListener('click', () => {
       AudioEngine.unlock();

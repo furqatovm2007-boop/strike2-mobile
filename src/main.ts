@@ -5,10 +5,10 @@ import { PhysicsWorld } from './engine/Physics';
 import { InputState } from './engine/InputState';
 import { PlayerController } from './engine/PlayerController';
 import { EffectsManager } from './engine/Effects';
-import { AssetLoader } from './engine/AssetLoader';
+import { AssetLoader, WEAPON_FP_MODEL_KEY, type ModelKey } from './engine/AssetLoader';
 import { Settings } from './engine/Settings';
 import { ViewmodelController } from './weapons/Viewmodel';
-import { WEAPONS, type WeaponId } from './weapons/WeaponDefs';
+import { WEAPONS, weaponCategory, type WeaponId } from './weapons/WeaponDefs';
 import { TouchControls } from './controls/TouchControls';
 import { DesktopControls } from './controls/DesktopControls';
 import { AudioEngine } from './audio/AudioEngine';
@@ -18,6 +18,7 @@ import { Hud, type RadarBlip } from './ui/Hud';
 import { MainMenu } from './ui/MainMenu';
 import { PauseMenu } from './ui/PauseMenu';
 import { SettingsMenu } from './ui/SettingsMenu';
+import { LoadoutMenu, type Loadout } from './ui/LoadoutMenu';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -36,8 +37,27 @@ const menu = new MainMenu(uiRoot);
 const pauseMenu = new PauseMenu(uiRoot);
 const settingsMenu = new SettingsMenu(uiRoot);
 
-const ALL_WEAPONS: WeaponId[] = ['ak47', 'm4a4', 'm4a1s', 'awp', 'deagle', 'usps', 'knife', 'frag', 'flash'];
-const GG_ORDER: WeaponId[] = ['ak47', 'm4a4', 'm4a1s', 'awp', 'deagle', 'usps', 'knife'];
+/** Always-carried kit next to the chosen primary + pistol. */
+const KIT: WeaponId[] = ['knife', 'zeus', 'frag', 'flash', 'smoke'];
+const GG_ORDER: WeaponId[] = [
+  'mac10', 'mp9', 'bizon', 'ump45', 'mp5sd', 'nova', 'mag7', 'xm1014', 'galil', 'famas',
+  'ak47', 'm4a4', 'm4a1s', 'sg553', 'aug', 'ssg08', 'awp', 'g3sg1',
+  'deagle', 'fiveseven', 'tec9', 'p250', 'cz75', 'glock', 'knife',
+];
+
+function currentLoadout(): Loadout {
+  const l = Settings.data.loadout ?? { primary: 'ak47', secondary: 'deagle' };
+  const okP = l.primary in WEAPONS && WEAPONS[l.primary].slot === 1;
+  const okS = l.secondary in WEAPONS && weaponCategory(l.secondary) === 'pistol';
+  return { primary: okP ? l.primary : 'ak47', secondary: okS ? l.secondary : 'deagle' };
+}
+
+function applyLoadout(equipPrimary = true) {
+  const l = currentLoadout();
+  viewmodel.setLoadout([l.primary, l.secondary, ...KIT]);
+  if (equipPrimary) viewmodel.equip(l.primary, true);
+}
+const loadoutMenu = new LoadoutMenu(uiRoot, currentLoadout());
 
 let inMenu = true;
 let paused = false;
@@ -50,7 +70,7 @@ let screenShake = 0;
 function syncWeaponUi() {
   const def = viewmodel.def;
   touch.setWeaponContext({ isMelee: !!def.melee, isGrenade: !!def.grenade });
-  hud.renderSlots(viewmodel.activeId, viewmodel.slotChoices);
+  hud.renderSlots(viewmodel.activeId, viewmodel.ownedSlotChoices);
 }
 
 function clearHeldInputs() {
@@ -102,8 +122,12 @@ function startMatch(modeId: GameModeId, mapId: MapId) {
   player.spawn(spawn.x, spawn.y, spawn.z, spawn.yaw);
   hud.resetScore();
 
-  for (const wid of ALL_WEAPONS) viewmodel.giveWeapon(wid);
-  viewmodel.equip(modeId === 'gungame' ? GG_ORDER[0] : 'ak47', true);
+  if (modeId === 'gungame') {
+    viewmodel.setLoadout([GG_ORDER[0], 'knife']);
+    viewmodel.equip(GG_ORDER[0], true);
+  } else {
+    applyLoadout();
+  }
   syncWeaponUi();
 
   inMenu = false;
@@ -124,7 +148,7 @@ function registerKill() {
   if (activeMode === 'gungame') {
     ggTier = (ggTier + 1) % GG_ORDER.length;
     const nextWpn = GG_ORDER[ggTier];
-    viewmodel.giveWeapon(nextWpn);
+    viewmodel.setLoadout(nextWpn === 'knife' ? ['knife'] : [nextWpn, 'knife']);
     viewmodel.equip(nextWpn);
     syncWeaponUi();
     hud.showToast(`TIER ${ggTier + 1}/${GG_ORDER.length} · ${WEAPONS[nextWpn].name}`);
@@ -139,7 +163,12 @@ enterMenuMode();
 
 // Probe `/public/models/*.glb` in background; swap in real GLB rigs automatically if present
 AssetLoader.useRenderer(engine.renderer);
-AssetLoader.preloadAll().then(() => {
+// Only the characters + the chosen loadout load up front; every other weapon streams in when first given
+applyLoadout();
+const startupKeys = (['soldier_ct', 'soldier_t'] as ModelKey[]).concat(
+  [currentLoadout().primary, currentLoadout().secondary, ...KIT].map(w => WEAPON_FP_MODEL_KEY[w]),
+);
+AssetLoader.preloadAll(undefined, startupKeys).then(() => {
   viewmodel.rebuildRigs();
   mapMgr.respawnAllBots();
   syncWeaponUi();
@@ -153,6 +182,27 @@ menu.onPreviewMap = mapId => {
   orbitAngle = 0.55;
 };
 menu.onStartMatch = (modeId, mapId) => startMatch(modeId, mapId);
+menu.onOpenLoadout = () => {
+  menu.hide();
+  loadoutMenu.open(currentLoadout(), l => {
+    Settings.update({ loadout: l });
+    applyLoadout();
+    syncWeaponUi();
+    menu.show();
+  });
+};
+pauseMenu.onLoadout = () => {
+  pauseMenu.hide();
+  loadoutMenu.open(currentLoadout(), l => {
+    Settings.update({ loadout: l });
+    if (activeMode !== 'gungame') {
+      applyLoadout();
+      syncWeaponUi();
+      hud.showToast(`LOADOUT · ${WEAPONS[l.primary].shortName} + ${WEAPONS[l.secondary].shortName}`);
+    }
+    pauseMenu.show();
+  });
+};
 menu.onOpenSettings = () => {
   menu.hide();
   settingsMenu.open(() => menu.show());
@@ -245,53 +295,81 @@ effects.onFlashExplode = pos => {
 // Ballistics: hitscan with spread, recoil kick + FOV punch, left/right-hand muzzle/shells, decals
 viewmodel.onFireShot = (id, yawKick, pitchKick, spread) => {
   const def = WEAPONS[id];
+  const cat = weaponCategory(id);
   const handSign = Settings.data.weaponHand === 'left' ? -1 : 1;
+  const heavy = id === 'awp' || cat === 'shotgun' || cat === 'sniper';
 
   player.punchPitch += pitchKick;
   player.punchYaw += yawKick;
-  player.punchRoll += (Math.random() - 0.5) * (id === 'awp' ? 0.032 : id === 'deagle' ? 0.022 : 0.011);
-  engine.punchFov(id === 'awp' ? 4.2 : id === 'deagle' ? 2.4 : 1.35);
-  screenShake = Math.min(0.025, screenShake + (id === 'awp' ? 0.018 : 0.0045));
+  player.punchRoll += (Math.random() - 0.5) * (heavy ? 0.03 : id === 'deagle' ? 0.022 : 0.011);
+  engine.punchFov(id === 'awp' ? 4.2 : heavy ? 3.0 : id === 'deagle' ? 2.4 : 1.35);
+  screenShake = Math.min(0.025, screenShake + (heavy ? 0.016 : 0.0045));
 
   const origin = engine.camera.position.clone();
-  const dir = player.aimDirection();
+  const aim = player.aimDirection();
   const right = new THREE.Vector3(1, 0, 0).applyQuaternion(engine.camera.quaternion);
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(engine.camera.quaternion);
 
-  dir.addScaledVector(right, (Math.random() - 0.5) * 2 * spread);
-  dir.addScaledVector(up, (Math.random() - 0.5) * 2 * spread);
-  dir.normalize();
+  // Tracer from the rig's muzzle socket when visible (falls back to a camera-relative estimate)
+  const muzzleWorld = new THREE.Vector3();
+  const rigMuzzle = viewmodel.muzzleWorldPosition(engine.camera, engine.viewCamera);
+  if (rigMuzzle) muzzleWorld.copy(rigMuzzle);
+  else muzzleWorld.copy(origin).addScaledVector(aim, 0.58).addScaledVector(right, 0.16 * handSign).addScaledVector(up, -0.10);
 
-  const worldHit = physics.raycast(origin, dir, 140);
-  const maxDist = worldHit ? worldHit.distance : 140;
-  const targetHit = mapMgr.raycastTargets(origin, dir, maxDist);
+  if (id !== 'zeus') {
+    const ejectPos = origin.clone()
+      .addScaledVector(aim, 0.36)
+      .addScaledVector(right, 0.22 * handSign)
+      .addScaledVector(up, -0.11);
+    effects.spawnShell(ejectPos, right.clone().multiplyScalar(handSign), up, aim);
+  }
 
-  const endPoint = targetHit
-    ? targetHit.point
-    : (worldHit ? worldHit.point : origin.clone().addScaledVector(dir, 90));
+  // Shotguns fire several pellets; damage on the same target adds up into one hit
+  const pellets = def.pellets ?? 1;
+  const maxRange = def.range ?? 140;
+  const perTarget = new Map<(typeof mapMgr.targets)[number], { dmg: number; hs: boolean; point: THREE.Vector3; dir: THREE.Vector3 }>();
+  for (let p = 0; p < pellets; p++) {
+    const dir = aim.clone();
+    // Pellets: uniform disc pattern; single bullets: square jitter as before
+    if (pellets > 1) {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
+      dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r);
+    } else {
+      dir.addScaledVector(right, (Math.random() - 0.5) * 2 * spread);
+      dir.addScaledVector(up, (Math.random() - 0.5) * 2 * spread);
+    }
+    dir.normalize();
 
-  const muzzleWorld = origin.clone()
-    .addScaledVector(dir, 0.58)
-    .addScaledVector(right, 0.16 * handSign)
-    .addScaledVector(up, -0.10);
-  effects.spawnTracer(muzzleWorld, endPoint);
+    const worldHit = physics.raycast(origin, dir, maxRange);
+    const maxDist = worldHit ? worldHit.distance : maxRange;
+    const targetHit = mapMgr.raycastTargets(origin, dir, maxDist);
+    const endPoint = targetHit
+      ? targetHit.point
+      : (worldHit ? worldHit.point : origin.clone().addScaledVector(dir, Math.min(maxRange, 90)));
+    if (id === 'zeus') effects.spawnTracer(muzzleWorld, endPoint, 0x8fd8ff);
+    else if (p < 3) effects.spawnTracer(muzzleWorld, endPoint);
 
-  const ejectPos = origin.clone()
-    .addScaledVector(dir, 0.36)
-    .addScaledVector(right, 0.22 * handSign)
-    .addScaledVector(up, -0.11);
-  effects.spawnShell(ejectPos, right.clone().multiplyScalar(handSign), up, dir);
+    if (targetHit) {
+      const hs = targetHit.zone === 'head';
+      const mult = hs ? def.headshotMult : targetHit.zone === 'limb' ? 0.75 : 1.0;
+      let dmg = def.damage * mult;
+      if (def.falloff) {
+        const d = targetHit.point.distanceTo(origin);
+        dmg *= THREE.MathUtils.clamp(1 - (d - def.falloff) / (def.falloff * 2) * 0.65, 0.35, 1);
+      }
+      const prev = perTarget.get(targetHit.target);
+      if (prev) { prev.dmg += dmg; prev.hs ||= hs; }
+      else perTarget.set(targetHit.target, { dmg, hs, point: targetHit.point, dir });
+      if (p < 4) effects.spawnImpact(targetHit.point, dir.clone().negate(), hs ? 'metal' : 'blood', true);
+    } else if (worldHit && p < 6) {
+      effects.spawnImpact(worldHit.point, worldHit.normal, worldHit.collider.surface, false);
+    }
+  }
 
-  if (targetHit) {
-    const hs = targetHit.zone === 'head';
-    const mult = hs ? def.headshotMult : targetHit.zone === 'limb' ? 0.75 : 1.0;
-    const dmg = Math.round(def.damage * mult);
-    if (mapMgr.damageTarget(targetHit.target, dmg, dir, hs)) registerKill();
-    AudioEngine.playHit(hs);
-    hud.triggerHit(hs);
-    effects.spawnImpact(targetHit.point, dir.clone().negate(), hs ? 'metal' : 'blood', true);
-  } else if (worldHit) {
-    effects.spawnImpact(worldHit.point, worldHit.normal, worldHit.collider.surface, false);
+  for (const [target, h] of perTarget) {
+    if (mapMgr.damageTarget(target, Math.round(h.dmg), h.dir, h.hs)) registerKill();
+    AudioEngine.playHit(h.hs);
+    hud.triggerHit(h.hs);
   }
 };
 
@@ -318,6 +396,12 @@ viewmodel.onMeleeHit = (id, heavy) => {
     if (wall) effects.spawnImpact(wall.point, wall.normal, wall.collider.surface, false);
   }
 };
+
+effects.onSmokePop = pos => {
+  const dist = player.pos.distanceTo(pos);
+  AudioEngine.playSmokePop(THREE.MathUtils.clamp(1 - dist / 40, 0.15, 1));
+};
+mapMgr.sightBlocker = (from, to) => effects.smokeBlocks(from, to);
 
 viewmodel.onThrowGrenade = type => {
   const origin = engine.camera.position.clone().addScaledVector(player.aimDirection(), 0.45);
@@ -408,7 +492,7 @@ engine.onUpdate((dt, time) => {
       if (ang < bestAngle) {
         // Confirm line-of-sight before pulling aim
         const wall = physics.raycast(eye, tmpToEnemy, dist - 0.35);
-        if (!wall) {
+        if (!wall && !effects.smokeBlocks(eye, t.group.position)) {
           bestAngle = ang;
           const targetYaw = Math.atan2(-tmpToEnemy.x, -tmpToEnemy.z);
           let dyaw = (targetYaw - player.yaw) % (Math.PI * 2);
@@ -436,7 +520,8 @@ engine.onUpdate((dt, time) => {
     const wallHit = physics.raycast(eye, tmpAimDir, 90);
     const maxDist = wallHit ? wallHit.distance : 90;
     const hit = mapMgr.raycastTargets(eye, tmpAimDir, maxDist);
-    if (hit && isEnemy(hit.target.soldier.team)) {
+    if (hit && isEnemy(hit.target.soldier.team) && !effects.smokeBlocks(eye, hit.point)
+      && (!def.range || hit.point.distanceTo(eye) <= def.range)) {
       autoFireTrigger = true;
     }
   }
@@ -482,7 +567,7 @@ engine.onUpdate((dt, time) => {
     hp: 100,
     armor: 100,
     weaponId: viewmodel.activeId,
-    slotChoices: viewmodel.slotChoices,
+    slotChoices: viewmodel.ownedSlotChoices,
     ammo: rt.ammo,
     reserve: rt.reserve,
     reloading: viewmodel.isReloading,
@@ -504,3 +589,8 @@ engine.onUpdate((dt, time) => {
 });
 
 engine.start();
+
+// `?debug` exposes internals for automated browser checks (no effect on normal play)
+if (new URLSearchParams(location.search).has('debug')) {
+  (window as unknown as { __s2: unknown }).__s2 = { viewmodel, engine, player, mapMgr, effects, input, AssetLoader, startMatch, syncWeaponUi, WEAPONS };
+}

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WEAPONS, type WeaponId } from './WeaponDefs';
+import { weaponCategory, type WeaponId } from './WeaponDefs';
 import {
   AssetLoader,
   WEAPON_FP_MODEL_KEY,
@@ -416,7 +416,8 @@ function makeMuzzleFlash(): THREE.Group {
   return grp;
 }
 
-const DEFAULT_SOCKETS: Record<WeaponId, { muzzle: [number, number, number]; eject: [number, number, number] }> = {
+type ProcBase = 'ak47' | 'm4a4' | 'm4a1s' | 'awp' | 'deagle' | 'usps' | 'knife' | 'frag' | 'flash';
+const DEFAULT_SOCKETS: Record<ProcBase, { muzzle: [number, number, number]; eject: [number, number, number] }> = {
   ak47:   { muzzle: [0, 0.018, -0.55], eject: [0.035, 0.035, -0.02] },
   m4a4:   { muzzle: [0, 0.018, -0.53], eject: [0.039, 0.015, -0.01] },
   m4a1s:  { muzzle: [0, 0.018, -0.57], eject: [0.032, 0.030, -0.01] },
@@ -427,6 +428,40 @@ const DEFAULT_SOCKETS: Record<WeaponId, { muzzle: [number, number, number]; ejec
   frag:   { muzzle: [0, 0, -0.12],     eject: [0, 0, 0] },
   flash:  { muzzle: [0, 0, -0.12],     eject: [0, 0, 0] },
 };
+
+/** Which drawn-in-code rig stands in for a weapon whose `.glb` is missing. */
+function proceduralBase(id: WeaponId): ProcBase {
+  if (id in DEFAULT_SOCKETS) return id as ProcBase;
+  switch (weaponCategory(id)) {
+    case 'sniper': return 'awp';
+    case 'pistol': return id === 'p250' || id === 'cz75' || id === 'tec9' ? 'deagle' : 'usps';
+    case 'grenade': return id === 'smoke' ? 'flash' : 'frag';
+    case 'melee': return 'knife';
+    case 'rifle': return id === 'galil' ? 'ak47' : 'm4a4';
+    default: return 'm4a4';
+  }
+}
+
+/** Grenade hold: right hand wrapped round the body, left hand ready to pull the pin. */
+function buildGrenadeArms() {
+  const g = new THREE.Group();
+  const rHand = buildDetailedHand({
+    side: 'right',
+    wristPos: [0.022, -0.038, 0.055],
+    shoulderPos: [0.24, -0.25, 0.42],
+    handRot: [0.25, 0.15, -0.45],
+    fingerCurl: 1.15,
+  });
+  const lHand = buildDetailedHand({
+    side: 'left',
+    wristPos: [-0.095, -0.045, 0.025],
+    shoulderPos: [-0.34, -0.26, 0.36],
+    handRot: [0.28, -0.42, 0.35],
+    fingerCurl: 0.95,
+  });
+  g.add(rHand.group, lHand.group);
+  return g;
+}
 
 /**
  * Builds the first-person weapon rig:
@@ -446,7 +481,7 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
     });
     root.add(anim.root);
 
-    const defSock = DEFAULT_SOCKETS[id];
+    const defSock = DEFAULT_SOCKETS[proceduralBase(id)];
     const muzzle = AssetLoader.findNode(anim.root, 'muzzle', 'barrel_tip') ?? new THREE.Object3D();
     if (!muzzle.parent) {
       muzzle.position.set(...defSock.muzzle);
@@ -469,14 +504,21 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
     if (!hasHands) {
       const v = (o: THREE.Object3D | undefined, d: [number, number, number]): [number, number, number] =>
         o ? [o.position.x, o.position.y, o.position.z] : d;
-      const slot = WEAPONS[id].slot;
-      if (slot === 1) root.add(buildRifleArms(v(handL, [-0.01, -0.014, -0.22]), v(gripR, [0.005, -0.058, 0.08])));
-      else if (slot === 2) root.add(buildPistolArms(v(gripR, [0, -0.05, 0.05])));
+      const cat = weaponCategory(id);
+      const arms = cat === 'pistol' ? buildPistolArms(v(gripR, [0, -0.05, 0.05]))
+        : cat === 'grenade' ? buildGrenadeArms()
+        : cat !== 'melee' ? buildRifleArms(v(handL, [-0.01, -0.014, -0.22]), v(gripR, [0.005, -0.058, 0.08]))
+        : null;
+      if (arms) {
+        arms.traverse(o => { o.userData.procArm = true; });
+        root.add(arms);
+      }
     }
     anim.play('Idle');
     return { root, muzzle, ejectPort, flashMesh, anim, gripR, handL, adsSight };
   }
 
+  const pid = proceduralBase(id);
   const root = new THREE.Group();
   const muzzle = new THREE.Object3D();
   const ejectPort = new THREE.Object3D();
@@ -486,7 +528,7 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
   let boltMesh: THREE.Object3D | undefined;
   let knifePivot: THREE.Object3D | undefined;
 
-  if (id === 'ak47') {
+  if (pid === 'ak47') {
     const bolt = box(0.016, 0.018, 0.075, matChrome, 0.024, 0.032, -0.02);
     boltMesh = bolt;
     root.add(
@@ -518,7 +560,7 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
     muzzle.position.set(...DEFAULT_SOCKETS.ak47.muzzle);
     ejectPort.position.set(...DEFAULT_SOCKETS.ak47.eject);
     root.add(buildRifleArms([-0.01, -0.015, -0.22], [0.005, -0.058, 0.085]));
-  } else if (id === 'm4a1s' || id === 'm4a4') {     // m4a4 falls back to the M4 procedural rig when its GLB is missing
+  } else if (pid === 'm4a1s' || pid === 'm4a4') {     // m4a4 falls back to the M4 procedural rig when its GLB is missing
     root.add(
       box(0.046, 0.066, 0.27, matSteelDark, 0, 0.01, 0),
       box(0.036, 0.012, 0.37, matSteelBrushed, 0, 0.048, -0.09),
@@ -540,10 +582,10 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
     root.add(mag);
     magMesh = mag;
 
-    muzzle.position.set(...DEFAULT_SOCKETS[id].muzzle);
-    ejectPort.position.set(...DEFAULT_SOCKETS[id].eject);
+    muzzle.position.set(...DEFAULT_SOCKETS[pid].muzzle);
+    ejectPort.position.set(...DEFAULT_SOCKETS[pid].eject);
     root.add(buildRifleArms([-0.01, -0.014, -0.22], [0.005, -0.058, 0.080]));
-  } else if (id === 'awp') {
+  } else if (pid === 'awp') {
     const bolt = cyl(0.008, 0.008, 0.05, matChrome, 0.044, 0.022, 0.055, 0);
     boltMesh = bolt;
     root.add(
@@ -572,7 +614,7 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
     muzzle.position.set(...DEFAULT_SOCKETS.awp.muzzle);
     ejectPort.position.set(...DEFAULT_SOCKETS.awp.eject);
     root.add(buildRifleArms([-0.01, -0.016, -0.24], [0.005, -0.050, 0.105]));
-  } else if (id === 'deagle') {
+  } else if (pid === 'deagle') {
     const slide = new THREE.Group();
     slide.position.set(0, 0.034, -0.04);
     slide.add(
@@ -592,7 +634,7 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
     muzzle.position.set(...DEFAULT_SOCKETS.deagle.muzzle);
     ejectPort.position.set(...DEFAULT_SOCKETS.deagle.eject);
     root.add(buildPistolArms([0, -0.052, 0.045]));
-  } else if (id === 'usps') {
+  } else if (pid === 'usps') {
     const slide = new THREE.Group();
     slide.position.set(0, 0.030, -0.03);
     slide.add(
@@ -612,7 +654,7 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
     muzzle.position.set(...DEFAULT_SOCKETS.usps.muzzle);
     ejectPort.position.set(...DEFAULT_SOCKETS.usps.eject);
     root.add(buildPistolArms([0, -0.048, 0.042]));
-  } else if (id === 'knife') {
+  } else if (pid === 'knife') {
     // CS2 M9 Tactical Bayonet held naturally in the right gloved hand + off-hand guard
     const rHand = buildDetailedHand({
       side: 'right',
@@ -647,7 +689,7 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
     muzzle.position.set(...DEFAULT_SOCKETS.knife.muzzle);
     ejectPort.position.set(0, 0, 0);
   } else {
-    const isFrag = id === 'frag';
+    const isFrag = pid === 'frag';
     const body = cyl(0.038, 0.036, 0.102, isFrag ? matOlivePolymer : matChrome, 0, 0.01, -0.03, 0);
     const band = cyl(0.040, 0.040, 0.022, isFrag ? matGoldAccent : matLensGlass, 0, 0.02, -0.03, 0);
     const cap = cyl(0.018, 0.022, 0.028, matSteelDark, 0, 0.072, -0.03, 0);
@@ -671,7 +713,7 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
       fingerCurl: 0.95, // ready to pull the pin!
     });
     root.add(rHand.group, lHand.group);
-    muzzle.position.set(...DEFAULT_SOCKETS[id].muzzle);
+    muzzle.position.set(...DEFAULT_SOCKETS[pid].muzzle);
     ejectPort.position.set(0, 0, 0);
   }
 

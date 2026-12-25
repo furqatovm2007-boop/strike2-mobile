@@ -1,5 +1,5 @@
 import { Settings } from '../engine/Settings';
-import type { WeaponId } from '../weapons/WeaponDefs';
+import { WEAPONS, weaponCategory, type WeaponId } from '../weapons/WeaponDefs';
 
 /**
  * Procedural Web Audio synthesizer for realistic tactical gunshots,
@@ -97,8 +97,57 @@ class AudioEngineImpl {
         this.tone(420, 180, 0.08, 0.08 * v, 'sine');
         break;
       default:
-        this.noise(0.1, 1400, 1, 0.2 * v, 'bandpass');
+        this.playShotByCategory(id, v);
     }
+  }
+
+  /** Synth profiles for the wider arsenal, picked by weapon category. */
+  private playShotByCategory(id: WeaponId, v: number) {
+    const d = WEAPONS[id];
+    const cat = weaponCategory(id);
+    if (id === 'zeus') {
+      this.tone(2400, 900, 0.18, 0.16 * v, 'sawtooth');
+      this.tone(3100, 1400, 0.16, 0.1 * v, 'square', 0.02);
+      this.noise(0.2, 5200, 1.6, 0.18 * v, 'highpass');
+      return;
+    }
+    if (d.silenced) {
+      this.noise(0.08, 2200, 1.4, 0.22 * v, 'bandpass');
+      this.tone(330, 105, 0.055, 0.14 * v, 'triangle');
+      return;
+    }
+    switch (cat) {
+      case 'shotgun':
+        this.noise(0.32, 620, 0.5, 0.62 * v, 'lowpass');
+        this.noise(0.12, 1800, 0.8, 0.34 * v, 'bandpass');
+        this.tone(110, 34, 0.26, 0.5 * v, 'sawtooth');
+        break;
+      case 'sniper':
+        this.noise(0.36, 560, 0.45, 0.6 * v, 'lowpass');
+        this.noise(0.16, 2000, 0.7, 0.32 * v, 'bandpass');
+        this.tone(130, 30, 0.28, 0.5 * v, 'sawtooth');
+        break;
+      case 'smg':
+        this.noise(0.09, 1600, 0.9, 0.34 * v, 'bandpass');
+        this.noise(0.05, 3200, 1.0, 0.18 * v, 'highpass');
+        this.tone(240, 70, 0.07, 0.24 * v, 'sawtooth');
+        break;
+      case 'pistol':
+        this.noise(0.12, 1300, 0.8, 0.36 * v, 'bandpass');
+        this.tone(210, 60, 0.09, 0.3 * v, 'sawtooth');
+        break;
+      default: // rifles
+        this.noise(0.14, 1000, 0.7, 0.44 * v, 'bandpass');
+        this.noise(0.06, 2800, 0.9, 0.25 * v, 'highpass');
+        this.tone(175, 48, 0.11, 0.38 * v, 'sawtooth');
+    }
+  }
+
+  /** Smoke grenade pop + long hiss. */
+  playSmokePop(distScale = 1) {
+    const v = this.gunshotGain * distScale;
+    this.noise(0.12, 900, 0.8, 0.3 * v, 'bandpass');
+    this.noise(2.6, 3800, 0.6, 0.12 * v, 'highpass', 0.08);
   }
 
   playDryFire() {

@@ -37,8 +37,18 @@ interface Decal {
   life: number;
 }
 
+interface SmokeCloud {
+  center: THREE.Vector3;
+  sprites: { sprite: THREE.Sprite; offset: THREE.Vector3; size: number }[];
+  age: number;
+  /** Current blocking radius (grows in over ~1.2 s, shrinks while fading). */
+  radius: number;
+}
+
+export type GrenadeType = 'frag' | 'flash' | 'smoke';
+
 export interface ThrownGrenade {
-  type: 'frag' | 'flash';
+  type: GrenadeType;
   mesh: THREE.Group;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
@@ -59,6 +69,10 @@ export class EffectsManager {
   private puffs: DustPuff[] = [];
   private decals: Decal[] = [];
   grenades: ThrownGrenade[] = [];
+  private smokes: SmokeCloud[] = [];
+  /** Seconds a smoke cloud lasts (incl. 2.5 s fade-out). */
+  static readonly SMOKE_LIFE = 15;
+  static readonly SMOKE_RADIUS = 3.1;
 
   private tracerGeo = new THREE.CylinderGeometry(0.010, 0.014, 1, 6);
   private shellGeo = new THREE.CylinderGeometry(0.007, 0.0085, 0.036, 8);
@@ -79,6 +93,7 @@ export class EffectsManager {
   onGrenadeBounce: ((pos: THREE.Vector3) => void) | null = null;
   onFragExplode: ((pos: THREE.Vector3) => void) | null = null;
   onFlashExplode: ((pos: THREE.Vector3) => void) | null = null;
+  onSmokePop: ((pos: THREE.Vector3) => void) | null = null;
 
   constructor(private scene: THREE.Scene, private physics: PhysicsWorld) {
     this.tracerGeo.rotateX(Math.PI / 2);
@@ -96,6 +111,8 @@ export class EffectsManager {
 
   /** Removes all active combat VFX when switching maps or restarting a match. */
   clear() {
+    for (const c of this.smokes) for (const p of c.sprites) { this.scene.remove(p.sprite); p.sprite.material.dispose(); }
+    this.smokes.length = 0;
     for (const t of this.tracers) {
       this.scene.remove(t.mesh);
       (t.mesh.material as THREE.Material).dispose();
@@ -283,11 +300,68 @@ export class EffectsManager {
     }
   }
 
-  spawnGrenade(type: 'frag' | 'flash', origin: THREE.Vector3, dir: THREE.Vector3) {
+  /** Volumetric smoke: a cluster of large soft sprites around the landing point. */
+  spawnSmoke(pos: THREE.Vector3) {
+    const center = pos.clone();
+    center.y = Math.max(center.y, 0.2);
+    const sprites: SmokeCloud['sprites'] = [];
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 2.4;
+      const offset = new THREE.Vector3(Math.cos(a) * r, 0.5 + Math.random() * 2.2, Math.sin(a) * r);
+      const tone = 0.72 + Math.random() * 0.16;
+      const mat = new THREE.SpriteMaterial({ map: this.puffTex, color: new THREE.Color(tone, tone, tone * 1.02), transparent: true, opacity: 0, depthWrite: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.copy(center);
+      sprite.material.rotation = Math.random() * Math.PI * 2;
+      this.scene.add(sprite);
+      sprites.push({ sprite, offset, size: 2.6 + Math.random() * 1.8 });
+    }
+    this.smokes.push({ center, sprites, age: 0, radius: 0 });
+    this.onSmokePop?.(center);
+  }
+
+  /** True if the segment a->b passes through an active smoke cloud (used to block aim assist / auto-fire). */
+  smokeBlocks(a: THREE.Vector3, b: THREE.Vector3): boolean {
+    for (const c of this.smokes) {
+      if (c.radius < 0.5) continue;
+      const cx = c.center.x, cy = c.center.y + 1.3, cz = c.center.z;
+      const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+      const len2 = dx * dx + dy * dy + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((cx - a.x) * dx + (cy - a.y) * dy + (cz - a.z) * dz) / len2));
+      const px = a.x + dx * t - cx, py = a.y + dy * t - cy, pz = a.z + dz * t - cz;
+      if (px * px + py * py * 0.6 + pz * pz < c.radius * c.radius) return true;
+    }
+    return false;
+  }
+
+  private updateSmokes(dt: number) {
+    for (let i = this.smokes.length - 1; i >= 0; i--) {
+      const c = this.smokes[i];
+      c.age += dt;
+      const L = EffectsManager.SMOKE_LIFE;
+      const grow = Math.min(1, c.age / 1.2);
+      const fade = c.age > L - 2.5 ? Math.max(0, (L - c.age) / 2.5) : 1;
+      c.radius = EffectsManager.SMOKE_RADIUS * grow * (0.6 + 0.4 * fade);
+      for (const p of c.sprites) {
+        const e = 1 - Math.pow(1 - grow, 3);
+        p.sprite.position.set(c.center.x + p.offset.x * e, c.center.y + p.offset.y * e + c.age * 0.02, c.center.z + p.offset.z * e);
+        const sc = p.size * (0.35 + 0.65 * e);
+        p.sprite.scale.set(sc, sc, 1);
+        p.sprite.material.opacity = 0.9 * grow * fade;
+        p.sprite.material.rotation += dt * 0.05;
+      }
+      if (c.age >= L) {
+        for (const p of c.sprites) { this.scene.remove(p.sprite); p.sprite.material.dispose(); }
+        this.smokes.splice(i, 1);
+      }
+    }
+  }
+
+  spawnGrenade(type: GrenadeType, origin: THREE.Vector3, dir: THREE.Vector3) {
     const g = new THREE.Group();
     const body = new THREE.Mesh(
       new THREE.CylinderGeometry(0.055, 0.055, 0.14, 10),
-      new THREE.MeshStandardMaterial({ color: type === 'frag' ? 0x3b4f33 : 0xc7ccd1, roughness: 0.45, metalness: 0.4 }),
+      new THREE.MeshStandardMaterial({ color: type === 'frag' ? 0x3b4f33 : type === 'smoke' ? 0x6b7a55 : 0xc7ccd1, roughness: 0.45, metalness: 0.4 }),
     );
     const cap = new THREE.Mesh(
       new THREE.CylinderGeometry(0.03, 0.035, 0.04, 8),
@@ -300,10 +374,11 @@ export class EffectsManager {
 
     const vel = dir.clone().multiplyScalar(14.5);
     vel.y += 3.6;
-    this.grenades.push({ type, mesh: g, pos: origin.clone(), vel, fuse: type === 'flash' ? 1.45 : 1.9 });
+    this.grenades.push({ type, mesh: g, pos: origin.clone(), vel, fuse: type === 'flash' ? 1.45 : type === 'smoke' ? 1.7 : 1.9 });
   }
 
   update(dt: number) {
+    this.updateSmokes(dt);
     // Tracers
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const t = this.tracers[i];
@@ -417,6 +492,8 @@ export class EffectsManager {
         if (g.type === 'frag') {
           this.spawnExplosion(g.pos);
           this.onFragExplode?.(g.pos);
+        } else if (g.type === 'smoke') {
+          this.spawnSmoke(g.pos);
         } else {
           this.spawnExplosion(g.pos, 0xffffff);
           this.onFlashExplode?.(g.pos);

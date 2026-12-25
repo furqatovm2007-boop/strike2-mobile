@@ -1,5 +1,5 @@
 import { Settings, getCrosshairColor } from '../engine/Settings';
-import { WEAPONS, type WeaponId } from '../weapons/WeaponDefs';
+import { WEAPONS, weaponCategory, type WeaponId, type WeaponCategory } from '../weapons/WeaponDefs';
 import type { Collider } from '../engine/Physics';
 
 export interface RadarBlip {
@@ -11,7 +11,7 @@ export interface RadarBlip {
 }
 
 /** Crisp inline SVG weapon silhouettes (CS2 HUD style). */
-const WEAPON_SVGS: Record<WeaponId, string> = {
+const WEAPON_SVGS: Partial<Record<WeaponId, string>> = {
   ak47: `<svg viewBox="0 0 64 22" fill="currentColor"><path d="M3 12l10-1v-3h18l4-2h14l9 1v2h-8l-3 2h-6l3 7h-4l-3-7H25l-3 5h-3l1-5H13l-8 3-2-2z"/></svg>`,
   m4a4: `<svg viewBox="0 0 64 22" fill="currentColor"><path d="M2 10h11V8h5V5h11v3h12v1h21v3H41v1h-6l2 7h-5l-2-7h-6l-2 5h-3l1-5h-6v2H2v-4z"/></svg>`,
   m4a1s: `<svg viewBox="0 0 64 22" fill="currentColor"><path d="M2 10h11V8h5V6h10v2h13v1h21v3H41v1h-7l1 6h-4l-1-6h-7l-2 5h-3l1-5h-6v2H2v-3z"/></svg>`,
@@ -21,7 +21,26 @@ const WEAPON_SVGS: Record<WeaponId, string> = {
   knife: `<svg viewBox="0 0 52 22" fill="currentColor"><path d="M7 12a3 3 0 1 0 0 2h12v3h2v-3c11 0 21-2 26-7-6 0-17 1-26 1V5h-2v3H7a3 3 0 0 0 0 4z"/></svg>`,
   frag: `<svg viewBox="0 0 32 24" fill="currentColor"><path d="M12 3h7v3h3v4l-2-1v2a7 7 0 1 1-8 0V6h2V3z"/></svg>`,
   flash: `<svg viewBox="0 0 32 24" fill="currentColor"><path d="M11 2h9v3h3v3h-3v11a4 4 0 0 1-8 0V6h-1V2z"/></svg>`,
+  smoke: `<svg viewBox="0 0 32 24" fill="currentColor"><path d="M11 3h10v2h-2v2h3v15H10V7h3V5h-2V3z"/></svg>`,
+  zeus: `<svg viewBox="0 0 44 22" fill="currentColor"><path d="M6 5h28l4 3v4H21l-3 8h-6l2-8-8-1V5z"/></svg>`,
 };
+
+/** Category fallbacks so every weapon has a silhouette. */
+const CATEGORY_SVGS: Record<WeaponCategory, string> = {
+  rifle: WEAPON_SVGS.m4a4!,
+  sniper: WEAPON_SVGS.awp!,
+  smg: `<svg viewBox="0 0 48 22" fill="currentColor"><path d="M3 9h8V7h22v2h11v3H33v2h-4l1 7h-4l-1-7h-5l-2 4h-3l1-4h-5l-3 3H3V9z"/></svg>`,
+  shotgun: `<svg viewBox="0 0 68 22" fill="currentColor"><path d="M2 12l12-2h4V8h44v3H38v2h-8l-6 1h-6l-2 2h-3l1-2-12 2z"/></svg>`,
+  pistol: WEAPON_SVGS.usps!,
+  melee: WEAPON_SVGS.knife!,
+  grenade: WEAPON_SVGS.frag!,
+};
+
+/** Inline SVG silhouette for any weapon (own icon, else its category's). */
+export function weaponIcon(id: WeaponId): string {
+  return WEAPON_SVGS[id] ?? CATEGORY_SVGS[weaponCategory(id)];
+}
+
 
 /**
  * CS2 Mobile Clean Edge HUD:
@@ -59,7 +78,7 @@ export class Hud {
   private toastTimer = 0;
   private roundTime = 115;
   private ctKills = 0;
-  private lastWeaponId: WeaponId | null = null;
+  private lastWeaponId: string | null = null;
 
   onSelectSlot: ((slot: 1 | 2 | 3 | 4) => void) | null = null;
   onCycleDelta: ((dir: 1 | -1) => void) | null = null;
@@ -212,7 +231,7 @@ export class Hud {
   }
 
   /** Renders the 4 compact CS2 vertical weapon slots along the right screen edge. */
-  renderSlots(activeId: WeaponId, slotChoices: Record<1 | 2 | 3 | 4, WeaponId>) {
+  renderSlots(activeId: WeaponId, slotChoices: Partial<Record<1 | 2 | 3 | 4, WeaponId>>) {
     const activeSlot = WEAPONS[activeId].slot;
     const rows: { slot: 1 | 2 | 3 | 4; key: string }[] = [
       { slot: 1, key: '1' },
@@ -220,14 +239,14 @@ export class Hud {
       { slot: 3, key: '3' },
       { slot: 4, key: '4' },
     ];
-    this.slotsEl.innerHTML = rows.map(r => {
-      const wid = activeSlot === r.slot ? activeId : slotChoices[r.slot];
+    this.slotsEl.innerHTML = rows.filter(r => activeSlot === r.slot || slotChoices[r.slot]).map(r => {
+      const wid = activeSlot === r.slot ? activeId : slotChoices[r.slot]!;
       const def = WEAPONS[wid];
       const isAct = activeSlot === r.slot;
       return `
         <button class="vslot ${isAct ? 'active' : ''}" data-slot="${r.slot}">
           <span class="vslot-num">${r.key}</span>
-          <span class="vslot-svg">${WEAPON_SVGS[wid]}</span>
+          <span class="vslot-svg">${weaponIcon(wid)}</span>
           <span class="vslot-lbl">${def.shortName ?? def.name}</span>
         </button>
       `;
@@ -399,7 +418,7 @@ export class Hud {
       hp: number;
       armor: number;
       weaponId: WeaponId;
-      slotChoices: Record<1 | 2 | 3 | 4, WeaponId>;
+      slotChoices: Partial<Record<1 | 2 | 3 | 4, WeaponId>>;
       ammo: number;
       reserve: number;
       reloading: boolean;
@@ -448,9 +467,10 @@ export class Hud {
     this.armValEl.textContent = String(opts.armor);
 
     // Refresh vertical weapon slots & weapon silhouette only when weapon changes
-    if (this.lastWeaponId !== opts.weaponId) {
-      this.lastWeaponId = opts.weaponId;
-      this.ammoIconEl.innerHTML = WEAPON_SVGS[opts.weaponId];
+    const slotKey = opts.weaponId + Object.values(opts.slotChoices).join();
+    if (this.lastWeaponId !== slotKey) {
+      this.lastWeaponId = slotKey;
+      this.ammoIconEl.innerHTML = weaponIcon(opts.weaponId);
       this.renderSlots(opts.weaponId, opts.slotChoices);
     }
 

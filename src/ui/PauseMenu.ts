@@ -9,6 +9,7 @@ export class PauseMenu {
 
   onResume: (() => void) | null = null;
   onSettings: (() => void) | null = null;
+  onLoadout: (() => void) | null = null;
   onCustomizeHud: (() => void) | null = null;
   onMainLobby: (() => void) | null = null;
 
@@ -21,6 +22,7 @@ export class PauseMenu {
         <div class="pm-meta">DUSTLINE · BOMB DEFUSAL</div>
         <div class="pm-actions">
           <button type="button" class="pm-btn pm-btn-primary" data-act="resume">RESUME</button>
+          <button type="button" class="pm-btn" data-act="loadout">🔫 LOADOUT</button>
           <button type="button" class="pm-btn" data-act="settings">⚙ SETTINGS</button>
           <button type="button" class="pm-btn" data-act="customize">CUSTOMIZE TOUCH HUD</button>
           <button type="button" class="pm-btn pm-btn-danger" data-act="lobby">MAIN LOBBY</button>
@@ -38,6 +40,7 @@ export class PauseMenu {
       });
     };
     bind('resume', () => this.onResume?.());
+    bind('loadout', () => this.onLoadout?.());
     bind('settings', () => this.onSettings?.());
     bind('customize', () => this.onCustomizeHud?.());
     bind('lobby', () => this.onMainLobby?.());

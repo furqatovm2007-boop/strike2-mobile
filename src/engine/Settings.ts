@@ -1,3 +1,4 @@
+import type { WeaponId } from '../weapons/WeaponDefs';
 /** Persistent CS2-style user settings stored in localStorage. */
 export interface CrosshairSettings {
   style: 'static' | 'dynamic';
@@ -36,6 +37,8 @@ export interface GameSettings {
   resScale: number;
   fov: number;
   weaponHand: 'right' | 'left';
+  /** Chosen primary + pistol (knife, Zeus and grenades are always carried). */
+  loadout: { primary: WeaponId; secondary: WeaponId };
   viewmodelPreset: 'classic' | 'desktop' | 'compact';
   showFps: boolean;
 
@@ -81,6 +84,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   resScale: 1.0,
   fov: 80,
   weaponHand: 'right',
+  loadout: { primary: 'ak47', secondary: 'deagle' },
   viewmodelPreset: 'classic',
   showFps: true,
 

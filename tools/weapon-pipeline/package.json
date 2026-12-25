@@ -5,7 +5,9 @@
   "description": "Offline glTF optimizer for first-person weapon models (kept separate so the game itself stays dependency-free).",
   "scripts": {
     "inspect": "node inspect.mjs",
-    "m4a4": "node convert-m4a4.mjs ../../raw/m4a4_counter_strike_2.glb ../../public/models/m4a4_fp.glb 0.42 ktx2"
+    "m4a4": "node convert-m4a4.mjs ../../raw/m4a4_counter_strike_2.glb ../../public/models/m4a4_fp.glb 0.42 ktx2",
+    "weapons": "node convert-weapons.mjs weapons.json ../../raw ../../public/models",
+    "weapons:preview": "node convert-weapons.mjs weapons.json ../../raw ./preview --preview"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",

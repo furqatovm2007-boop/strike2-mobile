@@ -8,33 +8,24 @@ import type { WeaponId } from '../weapons/WeaponDefs';
 export type CharacterClipName = 'Idle' | 'Walk' | 'Run' | 'Shoot' | 'Death';
 export type ViewmodelClipName = 'Idle' | 'Shoot' | 'Reload' | 'Inspect' | 'Draw';
 
+const FP_WEAPONS = [
+  'ak47', 'm4a4', 'm4a1s', 'galil', 'famas', 'sg553', 'aug', 'awp', 'ssg08', 'g3sg1',
+  'mp9', 'mac10', 'ump45', 'mp5sd', 'bizon', 'nova', 'xm1014', 'mag7', 'sawedoff',
+  'deagle', 'usps', 'glock', 'p2000', 'p250', 'fiveseven', 'cz75', 'tec9',
+  'knife', 'zeus', 'frag', 'flash', 'smoke',
+] as const satisfies readonly WeaponId[];
+
+type FpKey = `${(typeof FP_WEAPONS)[number]}_fp`;
+
 export const MODEL_FILES = {
   soldier_ct: 'soldier_ct.glb',
   soldier_t: 'soldier_t.glb',
-  ak47_fp: 'ak47_fp.glb',
-  m4a4_fp: 'm4a4_fp.glb',
-  m4a1s_fp: 'm4a1s_fp.glb',
-  awp_fp: 'awp_fp.glb',
-  deagle_fp: 'deagle_fp.glb',
-  usps_fp: 'usps_fp.glb',
-  knife_fp: 'knife_fp.glb',
-  frag_fp: 'frag_fp.glb',
-  flash_fp: 'flash_fp.glb',
-} as const;
+  ...(Object.fromEntries(FP_WEAPONS.map(w => [`${w}_fp`, `${w}_fp.glb`])) as Record<FpKey, string>),
+};
 
 export type ModelKey = keyof typeof MODEL_FILES;
 
-export const WEAPON_FP_MODEL_KEY: Record<WeaponId, ModelKey> = {
-  ak47: 'ak47_fp',
-  m4a4: 'm4a4_fp',
-  m4a1s: 'm4a1s_fp',
-  awp: 'awp_fp',
-  deagle: 'deagle_fp',
-  usps: 'usps_fp',
-  knife: 'knife_fp',
-  frag: 'frag_fp',
-  flash: 'flash_fp',
-};
+export const WEAPON_FP_MODEL_KEY = Object.fromEntries(FP_WEAPONS.map(w => [w, `${w}_fp`])) as Record<WeaponId, ModelKey>;
 
 export interface AnimatedInstance<Clip extends string = string> {
   root: THREE.Object3D;
@@ -117,9 +108,12 @@ class AssetLoaderImpl {
     return task;
   }
 
-  /** Pre-probes a batch of known `.glb` filenames in parallel (with optional progress callback). */
-  async preloadAll(onProgress?: (loaded: number, total: number, filename: string) => void) {
-    const files = Object.values(MODEL_FILES);
+  /**
+   * Pre-probes `.glb` files in parallel (with optional progress callback).
+   * Pass `keys` to load only those (e.g. characters + the current loadout); other weapons load on demand via `ensure`.
+   */
+  async preloadAll(onProgress?: (loaded: number, total: number, filename: string) => void, keys?: ModelKey[]) {
+    const files = (keys ?? (Object.keys(MODEL_FILES) as ModelKey[])).map(k => MODEL_FILES[k]);
     let done = 0;
     await Promise.all(
       files.map(async f => {
@@ -128,6 +122,16 @@ class AssetLoaderImpl {
         onProgress?.(done, files.length, f);
       }),
     );
+  }
+
+  /** Loads one model on demand (cached; resolves `null` if the file is absent). */
+  ensure(key: ModelKey): Promise<GLTF | null> {
+    return this.loadGLB(MODEL_FILES[key]);
+  }
+
+  /** True once a model has finished loading (or is known to be missing). */
+  isSettled(key: ModelKey): boolean {
+    return this.resolved.has(MODEL_FILES[key]);
   }
 
   /** Returns a cached GLTF synchronously if already preloaded (or `null` if missing). */

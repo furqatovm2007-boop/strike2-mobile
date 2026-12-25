@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { WEAPONS, type WeaponId } from './WeaponDefs';
+import { WEAPONS, weaponCategory, type WeaponDef, type WeaponId } from './WeaponDefs';
+import { AssetLoader, WEAPON_FP_MODEL_KEY } from '../engine/AssetLoader';
 import { buildWeaponRig, type WeaponRig } from './WeaponModels';
 import { AudioEngine } from '../audio/AudioEngine';
 import { Settings } from '../engine/Settings';
@@ -81,27 +82,48 @@ export class ViewmodelController {
 
   onFireShot: ((id: WeaponId, yawKick: number, pitchKick: number, spread: number) => void) | null = null;
   onMeleeHit: ((id: WeaponId, heavy: boolean) => void) | null = null;
-  onThrowGrenade: ((type: 'frag' | 'flash') => void) | null = null;
+  onThrowGrenade: ((type: 'frag' | 'flash' | 'smoke') => void) | null = null;
 
   constructor(private viewScene: THREE.Scene, private worldScene: THREE.Scene) {
     this.viewScene.add(this.holder, this.viewMuzzleLight);
     this.worldScene.add(this.worldMuzzleLight);
 
-    this.giveWeapon('ak47');
-    this.giveWeapon('m4a4');
-    this.giveWeapon('m4a1s');
-    this.giveWeapon('awp');
-    this.giveWeapon('deagle');
-    this.giveWeapon('usps');
-    this.giveWeapon('knife');
-    this.giveWeapon('frag');
-    this.giveWeapon('flash');
+    this.setLoadout(['ak47', 'deagle', 'knife', 'frag', 'flash', 'smoke']);
     this.equip('ak47', true);
   }
 
   giveWeapon(id: WeaponId) {
     const def = WEAPONS[id];
     this.inventory.set(id, { id, ammo: def.magSize, reserve: def.reserveMax });
+    this.requestModel(id);
+  }
+
+  /** Replaces the whole inventory (e.g. from the loadout picker). Keeps slot order as given. */
+  setLoadout(ids: WeaponId[]) {
+    this.inventory.clear();
+    for (const id of ids) this.giveWeapon(id);
+    for (const id of [...ids].reverse()) this.slotChoices[WEAPONS[id].slot] = id; // first listed per slot wins
+  }
+
+  /**
+   * Lazy model streaming: starts loading `<id>_fp.glb` in the background. When it arrives and the weapon
+   * already has a (procedural) rig, that rig is rebuilt from the GLB; if it is held, it swaps in place.
+   */
+  requestModel(id: WeaponId) {
+    const key = WEAPON_FP_MODEL_KEY[id];
+    if (AssetLoader.isSettled(key)) return;
+    AssetLoader.ensure(key).then(gltf => {
+      if (!gltf || !this.rigs.has(id)) return;
+      this.rigs.delete(id);
+      if (this.activeId === id && this.currentRig) {
+        this.holder.remove(this.currentRig.root);
+        const rig = buildWeaponRig(id);
+        this.rigs.set(id, rig);
+        this.currentRig = rig;
+        this.holder.add(rig.root);
+        rig.anim?.play('Idle');
+      }
+    });
   }
 
   rebuildRigs() {
@@ -109,6 +131,49 @@ export class ViewmodelController {
     this.rigs.clear();
     this.currentRig = null;
     this.equip(this.activeId, true);
+  }
+
+  /** Hip -> sights offset for the active weapon: authored `adsOffset`, else derived from the rig's ADS_Sight socket. */
+  private resolveAds(def: WeaponDef): { pos: [number, number, number]; rot: [number, number, number] } | null {
+    if (def.adsOffset) return { pos: def.adsOffset, rot: def.adsRot ?? [0, 0, 0] };
+    const rig = this.currentRig;
+    const sight = rig?.adsSight;
+    if (!rig || !sight) return null;
+    let cached = this.adsCache.get(rig);
+    if (!cached) {
+      const p = sight.position;
+      const eyeDist = weaponCategory(def.id) === 'pistol' ? 0.26 : 0.22;
+      const eyeY = sightLineHeight(rig.root, p.x, p.y, p.z, p.z + eyeDist, def.adsClearWidth ?? 0.012);
+      cached = { pos: [-p.x, -eyeY, -eyeDist - p.z], rot: def.adsRot ?? [0, 0, 0] };
+      this.adsCache.set(rig, cached);
+    }
+    return cached;
+  }
+  private adsCache = new WeakMap<WeaponRig, { pos: [number, number, number]; rot: [number, number, number] }>();
+
+  /**
+   * Muzzle socket mapped into the world: the viewmodel lives in its own camera space (view camera at the origin),
+   * so the socket is projected through `viewCam` and unprojected at the same screen point `depth` metres ahead of `worldCam`.
+   */
+  muzzleWorldPosition(worldCam: THREE.PerspectiveCamera, viewCam?: THREE.PerspectiveCamera, depth = 0.6): THREE.Vector3 | null {
+    if (!this.currentRig || !viewCam || !this.holder.visible) return null;
+    this.holder.updateMatrixWorld(true);
+    const p = this.currentRig.muzzle.getWorldPosition(new THREE.Vector3());
+    if (p.z > -0.05) return null;
+    p.project(viewCam);
+    const out = new THREE.Vector3(p.x, p.y, 0.5).unproject(worldCam).sub(worldCam.position).normalize();
+    return out.multiplyScalar(depth / Math.max(0.2, out.dot(new THREE.Vector3(0, 0, -1).applyQuaternion(worldCam.quaternion)))).add(worldCam.position);
+  }
+
+  /** Slot choices limited to weapons actually carried (for the HUD). */
+  get ownedSlotChoices(): Partial<Record<1 | 2 | 3 | 4, WeaponId>> {
+    const out: Partial<Record<1 | 2 | 3 | 4, WeaponId>> = {};
+    for (const s of [1, 2, 3, 4] as const) {
+      const c = this.slotChoices[s];
+      if (this.inventory.has(c)) out[s] = c;
+      else { const any = [...this.inventory.keys()].find(id => WEAPONS[id].slot === s); if (any) out[s] = any; }
+    }
+    return out;
   }
 
   get def() { return WEAPONS[this.activeId]; }
@@ -169,10 +234,13 @@ export class ViewmodelController {
 
   /** Cycles across slots 1 -> 2 -> 3 -> 4 (for swipe-switch / Q / wheel). */
   cycleSlot(delta: 1 | -1 = 1) {
-    const curSlot = WEAPONS[this.activeId].slot;
-    const nextSlot = ((((curSlot - 1 + delta) % 4) + 4) % 4 + 1) as 1 | 2 | 3 | 4;
-    const target = this.slotChoices[nextSlot];
-    if (this.inventory.has(target)) this.equip(target);
+    const owned = this.ownedSlotChoices;
+    let slot = WEAPONS[this.activeId].slot;
+    for (let i = 0; i < 4; i++) {
+      slot = ((((slot - 1 + delta) % 4) + 4) % 4 + 1) as 1 | 2 | 3 | 4;
+      const target = owned[slot];
+      if (target && target !== this.activeId) { this.equip(target); return; }
+    }
   }
 
   startReload() {
@@ -297,8 +365,9 @@ export class ViewmodelController {
 
         // Viewmodel recoil kick (reduced while aiming down sights so the sight picture stays usable)
         const adsKick = 1 - this.adsT * 0.55;
-        this.kickZ = (def.id === 'awp' ? 0.13 : def.id === 'deagle' ? 0.09 : 0.052) * adsKick;
-        this.kickPitch = (def.id === 'awp' ? 0.26 : def.id === 'deagle' ? 0.32 : 0.105) * adsKick;
+        const [kz, kp] = kickFor(def);
+        this.kickZ = kz * adsKick;
+        this.kickPitch = kp * adsKick;
         this.kickRoll = (Math.random() - 0.5) * 0.07 * adsKick;
         this.onAnimEvent?.('shoot', def.id, { burstIndex: this.burstIndex - 1, ads: this.adsT > 0.5 });
         this.flashTimer = 0.040;
@@ -307,12 +376,14 @@ export class ViewmodelController {
         AudioEngine.playShot(def.id);
         this.onFireShot?.(def.id, yawKick, pitchKick, spread);
 
-        if (def.id === 'awp' && this.scoped) this.scoped = false;
+        // Bolt-action / pump weapons kick you out of the scope after each shot
+        if ((def.id === 'awp' || def.id === 'ssg08') && this.scoped) this.scoped = false;
+        if (def.id === 'zeus' && rt.ammo === 0) setTimeout(() => { if (rt.ammo === 0) rt.ammo = 1; }, 30000);
         if (rt.ammo === 0 && rt.reserve > 0) this.startReload();
       } else {
         this.fireCd = 0.25;
         AudioEngine.playDryFire();
-        this.startReload();
+        if (def.reloadTime > 0) this.startReload();
       }
     }
     this.wasFiring = opts.fireHeld;
@@ -340,9 +411,10 @@ export class ViewmodelController {
     const adsBlend = this.adsT;
     const swayMul = 1 - adsBlend * 0.7;   // steadier while aiming
     let tx: number, ty: number, tz: number, rx: number, ry: number, rz: number;
-    if (def.adsOffset) {
-      const [ax, ay, az] = def.adsOffset;
-      const [arx, ary, arz] = def.adsRot ?? [0, 0, 0];
+    const ads = this.resolveAds(def);
+    if (ads) {
+      const [ax, ay, az] = ads.pos;
+      const [arx, ary, arz] = ads.rot;
       tx = THREE.MathUtils.lerp(ox, ax, adsBlend) + (bobX + this.swayX) * swayMul;
       ty = THREE.MathUtils.lerp(oy, ay, adsBlend) + (-bobY + this.swayY) * swayMul;
       tz = THREE.MathUtils.lerp(oz, az, adsBlend) + this.kickZ;
@@ -526,4 +598,42 @@ export class ViewmodelController {
       this.worldMuzzleLight.intensity = 0;
     }
   }
+}
+
+/** Viewmodel kick (back, pitch) per weapon class. */
+function kickFor(def: WeaponDef): [number, number] {
+  if (def.id === 'awp') return [0.13, 0.26];
+  if (def.id === 'deagle') return [0.09, 0.32];
+  switch (weaponCategory(def.id)) {
+    case 'shotgun': return [0.12, 0.3];
+    case 'sniper': return [0.11, 0.22];
+    case 'smg': return [0.038, 0.075];
+    case 'pistol': return [0.05, 0.2];
+    default: return [0.052, 0.105];
+  }
+}
+
+/**
+ * Height of a clear sight line: the socket height, raised above any gun geometry (stock, carry handle, receiver)
+ * lying between the sight and the eye near the centre line, so the camera never ends up inside the weapon.
+ */
+function sightLineHeight(root: THREE.Object3D, sx: number, sy: number, zFrom: number, zTo: number, halfWidth: number): number {
+  let maxY = sy;
+  const v = new THREE.Vector3();
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const m = new THREE.Matrix4();
+  root.traverse(o => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry?.attributes.position) return;
+    // Gloved hands count too (a straight-stock shotgun's grip hand sits near the sight line), but only right at the centre
+    const hw = mesh.userData.procArm ? 0.02 : halfWidth;
+    const pos = mesh.geometry.attributes.position;
+    m.multiplyMatrices(inv, mesh.matrixWorld);
+    for (let i = 0; i < pos.count; i += 1) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m);
+      if (v.z > zFrom + 0.01 && v.z < zTo && Math.abs(v.x - sx) < hw && v.y > maxY) maxY = v.y;
+    }
+  });
+  return maxY > sy ? maxY + 0.006 : sy;
 }

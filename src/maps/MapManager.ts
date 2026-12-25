@@ -221,8 +221,12 @@ export class MapManager {
     if (dist < 0.5) return true;
     this.tmpDir.divideScalar(dist);
     const hit = this.physics.raycast(from, this.tmpDir, dist - 0.35);
-    return hit === null;
+    if (hit !== null) return false;
+    return !this.sightBlocker?.(from, to);
   }
+
+  /** Optional extra vision blocker (smoke clouds). */
+  sightBlocker: ((from: THREE.Vector3, to: THREE.Vector3) => boolean) | null = null;
 
   update(dt: number, time: number, playerPos?: THREE.Vector3, menuMode = false) {
     for (const t of this.targets) {
