@@ -269,9 +269,39 @@ export class Hud {
     this.root.classList.toggle('hidden', !visible);
   }
 
+  private matchClockEl: HTMLDivElement | null = null;
+  /** Small "MATCH 4:12" line under the round clock; the clock turns red while the bomb ticks. */
+  setMatchClock(sec: number | null, bomb = false) {
+    if (!this.matchClockEl) {
+      this.matchClockEl = document.createElement('div');
+      this.matchClockEl.className = 'match-clock';
+      this.root.querySelector('.hud-top-match')?.appendChild(this.matchClockEl);
+    }
+    this.matchClockEl.style.display = sec === null ? 'none' : 'block';
+    if (sec !== null) this.matchClockEl.textContent = `MATCH ${this.fmt(sec)}`;
+    this.timerEl.classList.toggle('bomb', bomb);
+  }
+
+  private fmt(t: number) {
+    const sec = Math.max(0, Math.ceil(t));
+    const ss = sec % 60;
+    return `${Math.floor(sec / 60)}:${ss < 10 ? '0' : ''}${ss}`;
+  }
+
+  /** Writes the clock while the full HUD update is not running (death / spectating). */
+  setClockText() {
+    this.timerEl.textContent = this.fmt(this.roundTime);
+    if (this.externalScore) {
+      this.ctScoreEl.textContent = String(this.externalScore.ct);
+      this.tScoreEl.textContent = String(this.externalScore.t);
+    }
+  }
+
   resetScore() {
     this.ctKills = 0;
     this.roundTime = 115;
+    this.externalScore = null;
+    this.setMatchClock(null);
     this.ctScoreEl.textContent = '0';
     this.tScoreEl.textContent = '0';
   }

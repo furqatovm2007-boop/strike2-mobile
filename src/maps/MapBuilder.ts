@@ -75,6 +75,8 @@ export interface BuiltMap {
   sites: BombsiteDef[];
   zones: ZoneRect[];
   botRoutes: BotRoute[];
+  /** Extra walkable polylines for bomb-mode navigation (stairs onto raised sites). */
+  navPaths?: { x: number; z: number }[][];
   orbitCenter: THREE.Vector3;
   orbitRadius: number;
   orbitHeight: number;

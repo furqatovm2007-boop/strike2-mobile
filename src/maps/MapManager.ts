@@ -21,13 +21,13 @@ export const GAME_MODES: GameModeMeta[] = [
     id: 'defusal',
     name: 'Bomb Defusal 5v5',
     badge: 'COMPETITIVE',
-    desc: 'Classic CT vs T lanes with A & B bombsites',
+    desc: 'Rounds, no respawn · plant or defuse the bomb at A or B',
   },
   {
     id: 'tdm',
     name: 'Team Deathmatch',
     badge: 'FAST RESPAWN',
-    desc: 'High-tempo squad skirmishes across the map',
+    desc: 'Most team kills before the clock runs out',
   },
   {
     id: 'gungame',
@@ -72,6 +72,10 @@ export interface BotTarget {
   /** Seconds the bot has had its current target in sight (reaction time). */
   seeTimer?: number;
   burstLeft?: number;
+  /** Bomb mode: a path that overrides the patrol route; `atGoal` once its end is reached. */
+  path?: THREE.Vector3[] | null;
+  pathIdx?: number;
+  atGoal?: boolean;
 }
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
@@ -117,7 +121,7 @@ export class MapManager {
 
   onBotFire: ((from: THREE.Vector3, to: THREE.Vector3, team: 'ct' | 't') => void) | null = null;
   /** A bot bullet hit the player. */
-  onPlayerHit: ((dmg: number, from: THREE.Vector3, headshot: boolean) => void) | null = null;
+  onPlayerHit: ((dmg: number, from: THREE.Vector3, headshot: boolean, team: 'ct' | 't') => void) | null = null;
   difficulty: Difficulty = 'normal';
   /** Team the bots treat as "the player's" (enemy bots shoot at the player). */
   playerTeam: 'ct' | 't' = 'ct';
@@ -171,7 +175,7 @@ export class MapManager {
     // Return appropriate player spawn
     const spawn = modeId === 'gungame'
       ? built.dmSpawns[0]
-      : built.ctSpawns[0];
+      : (this.playerTeam === 't' ? built.tSpawns[0] : built.ctSpawns[0]);
     return { ...spawn };
   }
 
@@ -186,9 +190,15 @@ export class MapManager {
 
   private spawnBotsForMode(built: BuiltMap, modeId: GameModeId) {
     // Limit bot count in practice; full 5T + 4CT (player is 5th CT) in defusal/tdm
-    const routes = modeId === 'practice'
+    // The player fills one slot of their own side, so that side gets one bot fewer
+    let routes = modeId === 'practice'
       ? built.botRoutes.filter(r => r.team === 't').slice(0, 5)
       : built.botRoutes;
+    if (modeId !== 'practice' && modeId !== 'gungame' && this.playerTeam === 't') {
+      const ts = built.botRoutes.filter(r => r.team === 't').slice(0, 4);
+      const cts = built.botRoutes.filter(r => r.team === 'ct');
+      routes = [...ts, ...cts, { ...cts[0], variant: cts[0].variant + 1 }];
+    }
 
     for (const route of routes) {
       const start = route.waypoints[0];
@@ -245,6 +255,38 @@ export class MapManager {
     if (i < 0) return;
     this.currentMap?.group.remove(this.targets[i].group);
     this.targets.splice(i, 1);
+  }
+
+  /** Bomb rounds: dead bots stay down until the next round. */
+  noRespawn = false;
+  /** Bots don't move or shoot (round freeze time). */
+  frozen = false;
+  /** Every bot/remote kill: victim and the killer's team. */
+  onKill: ((victim: BotTarget, killerTeam: 'ct' | 't' | null) => void) | null = null;
+
+  /** Puts every bot back at its spawn, alive, for a new round. */
+  resetBots() {
+    for (const t of this.targets) {
+      if (t.remoteId) continue;
+      t.hp = t.maxHp;
+      t.downTimer = 0;
+      t.group.position.copy(t.spawnPos);
+      t.group.rotation.y = t.spawnYaw;
+      t.wpIndex = t.waypoints.length > 1 ? 1 : 0;
+      t.pauseTimer = 0.3 + Math.random() * 1.2;
+      t.fireCd = 1.2 + Math.random() * 1.5;
+      t.path = null;
+      t.atGoal = false;
+      t.seeTimer = 0;
+      t.soldier.respawn();
+    }
+  }
+
+  /** Sends a bot along a path (bomb carrier, defuser, guard). */
+  setPath(t: BotTarget, path: THREE.Vector3[] | null) {
+    t.path = path && path.length ? path : null;
+    t.pathIdx = 0;
+    t.atGoal = false;
   }
 
   clearBots() {
@@ -306,7 +348,7 @@ export class MapManager {
     target.hp -= dmg;
     if (target.hp <= 0) {
       target.hp = 0;
-      target.downTimer = this.currentModeId === 'tdm' || this.currentModeId === 'gungame' ? 2.4 : 4.2;
+      target.downTimer = this.noRespawn ? 1e9 : this.currentModeId === 'tdm' || this.currentModeId === 'gungame' ? 2.4 : 4.2;
       target.soldier.velocity.set(0, 0, 0);
       target.soldier.triggerDeath(hitDir, headshot);
       return true;
@@ -359,7 +401,28 @@ export class MapManager {
       }
 
       // Waypoint patrol with smooth stairs/platform height following
-      if (t.pauseTimer > 0) {
+      if (this.frozen) {
+        s.velocity.set(0, 0, 0);
+      } else if (t.path) {
+        const wp = t.path[Math.min(t.pathIdx ?? 0, t.path.length - 1)];
+        const dx = wp.x - t.group.position.x;
+        const dz = wp.z - t.group.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.3) {
+          if ((t.pathIdx ?? 0) >= t.path.length - 1) t.atGoal = true;
+          else t.pathIdx = (t.pathIdx ?? 0) + 1;
+          s.velocity.set(0, 0, 0);
+        } else {
+          const spd = 3.1;
+          const vx = (dx / dist) * spd, vz = (dz / dist) * spd;
+          t.group.position.x += vx * dt;
+          t.group.position.z += vz * dt;
+          const targetY = this.physics.getGroundY(t.group.position.x, t.group.position.z, t.group.position.y + 0.78);
+          t.group.position.y = THREE.MathUtils.lerp(t.group.position.y, targetY, Math.min(1, dt * 14));
+          s.velocity.set(vx, 0, vz);
+          t.group.rotation.y += this.shortestAngleDiff(t.group.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 6);
+        }
+      } else if (t.pauseTimer > 0) {
         t.pauseTimer -= dt;
         s.velocity.set(0, 0, 0);
       } else if (t.waypoints.length > 1) {
@@ -439,7 +502,7 @@ export class MapManager {
       const visible = !!aimTarget && bestDist < D.range && this.currentModeId !== 'practice' && this.hasLineOfSight(myEye, aimTarget);
       t.seeTimer = visible ? (t.seeTimer ?? 0) + dt : 0;
       t.fireCd -= dt;
-      if (visible && aimTarget && t.fireCd <= 0 && t.seeTimer >= D.react) {
+      if (visible && aimTarget && t.fireCd <= 0 && t.seeTimer >= D.react && !this.frozen) {
         if (!t.burstLeft) t.burstLeft = D.burst;
         t.burstLeft--;
         t.fireCd = t.burstLeft > 0 ? 0.11 : D.cd[0] + Math.random() * (D.cd[1] - D.cd[0]);
@@ -461,9 +524,9 @@ export class MapManager {
           const dmg = Math.round(D.dmg * (hs ? 2.5 : 1) * (0.85 + Math.random() * 0.3));
           if (targetBot) {
             this.tmpDir.copy(targetBot.group.position).sub(t.group.position).normalize();
-            this.damageTarget(targetBot, dmg, this.tmpDir.clone(), hs);
+            if (this.damageTarget(targetBot, dmg, this.tmpDir.clone(), hs)) this.onKill?.(targetBot, s.team);
           } else {
-            this.onPlayerHit?.(dmg, t.group.position.clone(), hs);
+            this.onPlayerHit?.(dmg, t.group.position.clone(), hs, s.team);
           }
         }
       } else if (!visible) {

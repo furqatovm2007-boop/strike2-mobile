@@ -75,6 +75,12 @@ export class MainMenu {
             <div class="mm-diff">
               ${(['easy', 'normal', 'hard'] as const).map(d => `<button type="button" class="mm-diff-btn ${d}" data-diff="${d}">${d.toUpperCase()}</button>`).join('')}
             </div>
+            <div class="mm-time-wrap">
+              <div class="mm-sec-title">MATCH TIME</div>
+              <div class="mm-diff mm-time">
+                ${[5, 10, 15, 20].map(m => `<button type="button" class="mm-time-btn" data-min="${m}">${m} MIN</button>`).join('')}
+              </div>
+            </div>
           </section>
 
           <section class="mm-col mm-col-maps">
@@ -158,6 +164,18 @@ export class MainMenu {
     }));
     syncDiff();
 
+    // Match length for Defusal / Team Deathmatch (saved)
+    const syncTime = () => this.root.querySelectorAll('.mm-time-btn').forEach(b =>
+      b.classList.toggle('active', Number((b as HTMLElement).dataset.min) === (Settings.data.matchMinutes ?? 5)));
+    this.root.querySelectorAll('.mm-time-btn').forEach(btn => btn.addEventListener('click', () => {
+      AudioEngine.unlock();
+      AudioEngine.playUiClick();
+      Settings.update({ matchMinutes: Number((btn as HTMLElement).dataset.min) });
+      syncTime();
+      this.syncSelection();
+    }));
+    syncTime();
+
     // Deploy button
     this.root.querySelector('.mm-deploy-btn')!.addEventListener('click', () => {
       AudioEngine.unlock();
@@ -177,7 +195,10 @@ export class MainMenu {
     });
     const mode = GAME_MODES.find(m => m.id === this.selectedMode)!;
     const map = MAP_METAS.find(m => m.id === this.selectedMap)!;
-    this.summaryEl.innerHTML = `<span class="mm-sum-lbl">READY:</span> <strong>${mode.name}</strong> <span class="mm-sum-dot">·</span> <strong>${map.name}</strong> <span class="mm-sum-dot">·</span> <strong>BOTS: ${(Settings.data.difficulty ?? 'normal').toUpperCase()}</strong>`;
+    const timed = this.selectedMode === 'defusal' || this.selectedMode === 'tdm';
+    this.root.querySelector<HTMLElement>('.mm-time-wrap')!.style.display = timed ? '' : 'none';
+    const extra = timed ? ` <span class="mm-sum-dot">·</span> <strong>${Settings.data.matchMinutes ?? 5} MIN</strong>` : '';
+    this.summaryEl.innerHTML = `<span class="mm-sum-lbl">READY:</span> <strong>${mode.name}</strong> <span class="mm-sum-dot">·</span> <strong>${map.name}</strong> <span class="mm-sum-dot">·</span> <strong>BOTS: ${(Settings.data.difficulty ?? 'normal').toUpperCase()}</strong>${extra}`;
   }
 
   show() {

@@ -40,6 +40,8 @@ export interface GameSettings {
   /** Chosen primary + pistol (knife, Zeus and grenades are always carried). */
   loadout: { primary: WeaponId; secondary: WeaponId };
   difficulty: 'easy' | 'normal' | 'hard';
+  /** Offline match length in minutes (bomb defusal and team deathmatch). */
+  matchMinutes: number;
   viewmodelPreset: 'classic' | 'desktop' | 'compact';
   showFps: boolean;
 
@@ -87,6 +89,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   weaponHand: 'right',
   loadout: { primary: 'ak47', secondary: 'deagle' },
   difficulty: 'normal',
+  matchMinutes: 5,
   viewmodelPreset: 'classic',
   showFps: true,
 

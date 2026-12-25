@@ -21,6 +21,7 @@ interface MapSpec {
   stairs?: Parameters<MapBuilder['stairs']>[];
   decals?: { text: string; x: number; y: number; z: number; rot: number; color: string }[];
   sites: { id: 'A' | 'B'; x: number; z: number; y?: number }[];
+  navPaths?: [number, number][][];
   ct: SpawnPoint[]; t: SpawnPoint[]; extraDm?: SpawnPoint[];
   zones: ZoneRect[];
   routes: BotRoute[];
@@ -72,6 +73,7 @@ function build(spec: MapSpec, physics: PhysicsWorld): BuiltMap {
     tSpawns: spec.t,
     dmSpawns: [...spec.ct, ...spec.t, ...(spec.extraDm ?? [])],
     sites: spec.sites.map(s => ({ id: s.id, x: s.x, y: s.y ?? 0, z: s.z, radius: 3.6 })),
+    navPaths: spec.navPaths?.map(pl => pl.map(([x, z]) => ({ x, z }))),
     zones: spec.zones,
     botRoutes: spec.routes,
     orbitCenter: new THREE.Vector3(cx, 1.5, cz),
@@ -215,10 +217,15 @@ const ARENA: MapSpec = {
     C(0, 0, 1.3, 1.0), C(-9, -6), C(9, 6), C(-9, 7, 1.0), C(9, -7, 1.0),
   ],
   stairs: [
-    [-14, -5, '-z', 3.2, 5, 0, 2.6, 'concrete', 'concrete', true],
-    [14, 5, '+z', 3.2, 5, 0, 2.6, 'concrete', 'concrete', true],
+    // Start low out in the lane and climb onto the tower tops
+    [-14, -10, '+z', 3.2, 5, 0, 2.6, 'concrete', 'concrete', true],
+    [14, 10, '-z', 3.2, 5, 0, 2.6, 'concrete', 'concrete', true],
   ],
   sites: [{ id: 'A', x: -14, z: 0, y: 2.6 }, { id: 'B', x: 14, z: 0, y: 2.6 }],
+  navPaths: [
+    [[-18.2, 8], [-18.2, -9], [-14, -12], [-14, -9], [-14, -6], [-14, -3], [-14, 0]],
+    [[18.2, -8], [18.2, 9], [14, 12], [14, 9], [14, 6], [14, 3], [14, 0]],
+  ],
   ct: [sp(-4, -21, 'ct'), sp(4, -21, 'ct'), sp(0, -21.5, 'ct'), sp(-10, -21, 'ct'), sp(10, -21, 'ct')],
   t: [sp(0, 21, 't'), sp(-4, 21, 't'), sp(4, 21, 't'), sp(-10, 21, 't'), sp(10, 21, 't')],
   extraDm: [sp(-14, 0, 'ct', 2.6), sp(14, 0, 't', 2.6)],

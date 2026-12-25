@@ -361,7 +361,8 @@ export class ViewmodelController {
         let spread = (def.scopeZoom && !this.scoped) ? (def.noscopeSpread ?? 0.06) : def.baseSpread;
         if (opts.crouching) spread *= 0.65;
         if (!opts.grounded) spread += 0.06;
-        spread += opts.speedFactor * def.moveSpread + this.spreadBloom;
+        // Bloom grows from the second shot of a burst (burstIndex was already advanced for this one)
+        spread += opts.speedFactor * def.moveSpread + Math.min(0.055, (this.burstIndex - 1) * 0.0055);
 
         // Viewmodel recoil kick (reduced while aiming down sights so the sight picture stays usable)
         const adsKick = 1 - this.adsT * 0.55;

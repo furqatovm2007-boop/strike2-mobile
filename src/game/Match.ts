@@ -1,0 +1,484 @@
+import * as THREE from 'three';
+import type { MapManager, BotTarget } from '../maps/MapManager';
+import type { EffectsManager } from '../engine/Effects';
+import type { BombsiteDef } from '../maps/MapBuilder';
+import { AudioEngine } from '../audio/AudioEngine';
+import { NavGraph } from './Nav';
+
+export type Side = 'ct' | 't';
+type Phase = 'freeze' | 'live' | 'planted' | 'post' | 'over';
+
+export const FREEZE_TIME = 4;
+export const ROUND_TIME = 115;
+export const BOMB_TIME = 40;
+export const PLANT_TIME = 3.2;
+export const DEFUSE_TIME = 5;
+export const POST_TIME = 5;
+export const ROUNDS_TO_WIN = 8;
+export const WIN_MONEY = 3250;
+export const LOSS_MONEY = 1400;
+export const PLANT_MONEY = 800;
+
+export interface MatchDeps {
+  mapMgr: MapManager;
+  effects: EffectsManager;
+  uiRoot: HTMLElement;
+  /** Player feet position. */
+  playerPos(): THREE.Vector3;
+  playerAlive(): boolean;
+  /** Horizontal speed in m/s (planting/defusing needs you to stand still). */
+  playerSpeed(): number;
+  damagePlayer(dmg: number): void;
+  /** New round: back to spawn with full health (gear is lost only if you died). */
+  respawnPlayer(keepGear: boolean): void;
+  addMoney(amount: number, why: string): void;
+  toast(msg: string): void;
+  onMatchEnd(winner: Side | null, score: { ct: number; t: number }): void;
+}
+
+/**
+ * Offline match rules. Team deathmatch: team kill score until the clock runs out.
+ * Bomb defusal: rounds without respawn, a bomb the Terrorists plant at A or B and the
+ * Counter-Terrorists defuse, round money, first to 8 rounds or most rounds when time is up.
+ */
+export class Match {
+  mode: 'tdm' | 'defusal' | null = null;
+  side: Side = 'ct';
+  score = { ct: 0, t: 0 };
+  phase: Phase = 'over';
+  phaseLeft = 0;
+  matchLeft = 0;
+  round = 0;
+
+  bomb: 'carried' | 'dropped' | 'planted' | 'gone' = 'gone';
+  carrier: BotTarget | 'player' | null = null;
+  bombPos = new THREE.Vector3();
+  plantProgress = 0;
+  defuseProgress = 0;
+  private plantedBy: Side | null = null;
+  private botSite: BombsiteDef | null = null;
+  private defuser: BotTarget | null = null;
+  private guardsSent = false;
+  private nav: NavGraph | null = null;
+  private beepT = 0;
+  private repathT = 0;
+  private holding = false;
+  private lastPlayerAlive = true;
+
+  private bombMesh: THREE.Group;
+  private bombLed: THREE.MeshBasicMaterial;
+  private ui: HTMLDivElement;
+  private actionBtn: HTMLButtonElement;
+  private progWrap: HTMLDivElement;
+  private progBar: HTMLDivElement;
+  private progLbl: HTMLDivElement;
+  private banner: HTMLDivElement;
+  private bombTag: HTMLDivElement;
+
+  constructor(private d: MatchDeps) {
+    // Bomb model: small charge with a blinking red light
+    this.bombMesh = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.22), new THREE.MeshStandardMaterial({ color: 0x3a3f2c, roughness: 0.6 }));
+    body.position.y = 0.06;
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.12), new THREE.MeshStandardMaterial({ color: 0x15181c, metalness: 0.5 }));
+    panel.position.set(-0.04, 0.13, 0);
+    const wires = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 8), new THREE.MeshStandardMaterial({ color: 0xb5452a }));
+    wires.rotation.z = Math.PI / 2;
+    wires.position.set(0, 0.06, 0.12);
+    this.bombLed = new THREE.MeshBasicMaterial({ color: 0xff2020 });
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), this.bombLed);
+    led.position.set(0.1, 0.14, 0);
+    this.bombMesh.add(body, panel, wires, led);
+    this.bombMesh.visible = false;
+
+    this.ui = document.createElement('div');
+    this.ui.className = 'match-ui hidden';
+    this.ui.innerHTML = `
+      <div class="bomb-tag hidden">💣 BOMB</div>
+      <div class="round-banner hidden"></div>
+      <div class="bomb-prog hidden"><div class="bomb-prog-lbl"></div><div class="bomb-prog-track"><div class="bomb-prog-bar"></div></div></div>
+      <button class="bomb-btn hidden" type="button"></button>`;
+    d.uiRoot.appendChild(this.ui);
+    this.actionBtn = this.ui.querySelector('.bomb-btn')!;
+    this.progWrap = this.ui.querySelector('.bomb-prog')!;
+    this.progBar = this.ui.querySelector('.bomb-prog-bar')!;
+    this.progLbl = this.ui.querySelector('.bomb-prog-lbl')!;
+    this.banner = this.ui.querySelector('.round-banner')!;
+    this.bombTag = this.ui.querySelector('.bomb-tag')!;
+
+    const down = (e: Event) => { e.preventDefault(); e.stopPropagation(); this.holding = true; };
+    const up = (e: Event) => { e.preventDefault(); this.holding = false; };
+    this.actionBtn.addEventListener('pointerdown', down);
+    this.actionBtn.addEventListener('pointerup', up);
+    this.actionBtn.addEventListener('pointercancel', up);
+    this.actionBtn.addEventListener('pointerleave', up);
+    window.addEventListener('keydown', e => { if (e.code === 'KeyE' && this.mode === 'defusal') this.holding = true; });
+    window.addEventListener('keyup', e => { if (e.code === 'KeyE') this.holding = false; });
+  }
+
+  get active() { return this.mode !== null && this.phase !== 'over'; }
+  get noRespawn() { return this.mode === 'defusal'; }
+  /** True while the player may not move (round freeze time). */
+  get frozen() { return this.mode === 'defusal' && this.phase === 'freeze'; }
+
+  /** Clock shown in the HUD: freeze, round, or bomb countdown. */
+  get clock() {
+    if (this.mode === 'tdm') return this.matchLeft;
+    return this.phase === 'post' ? 0 : this.phaseLeft;
+  }
+
+  start(mode: 'tdm' | 'defusal', side: Side, minutes: number) {
+    this.mode = mode;
+    this.side = side;
+    this.score = { ct: 0, t: 0 };
+    this.matchLeft = minutes * 60;
+    this.round = 0;
+    this.ui.classList.remove('hidden');
+    const mm = this.d.mapMgr;
+    mm.noRespawn = mode === 'defusal';
+    this.bombMesh.removeFromParent();
+    if (mode === 'defusal' && mm.currentMap) {
+      this.nav = new NavGraph(mm['physics'], mm.currentMap.botRoutes, mm.currentMap.navPaths);
+      this.newRound(true);
+    } else {
+      this.phase = 'live';
+      this.setBomb('gone', null);
+      this.banner.classList.add('hidden');
+    }
+  }
+
+  stop() {
+    this.mode = null;
+    this.phase = 'over';
+    this.d.mapMgr.noRespawn = false;
+    this.d.mapMgr.frozen = false;
+    this.bombMesh.removeFromParent();
+    this.ui.classList.add('hidden');
+    this.holding = false;
+  }
+
+  /** Any kill in the match (bots, remote or the player). */
+  onKill(victimSide: Side, killerSide: Side | null) {
+    if (this.mode === 'tdm' && this.phase === 'live' && killerSide && killerSide !== victimSide) this.score[killerSide]++;
+  }
+
+  private teamAlive(side: Side) {
+    let n = 0;
+    for (const t of this.d.mapMgr.targets) if (!t.remoteId && t.soldier.team === side && t.downTimer <= 0) n++;
+    if (this.side === side && this.d.playerAlive()) n++;
+    return n;
+  }
+
+  private newRound(first = false) {
+    const mm = this.d.mapMgr;
+    this.round++;
+    if (!first) mm.resetBots();
+    this.d.respawnPlayer(first ? false : this.lastPlayerAlive);
+    this.phase = 'freeze';
+    this.phaseLeft = FREEZE_TIME;
+    mm.frozen = true;
+    this.plantProgress = 0;
+    this.defuseProgress = 0;
+    this.plantedBy = null;
+    this.defuser = null;
+    this.guardsSent = false;
+    this.holding = false;
+    const map = mm.currentMap!;
+    map.group.add(this.bombMesh);
+    // Bomb goes to the player on T side, otherwise to a random T bot
+    if (this.side === 't') {
+      this.setBomb('carried', 'player');
+      this.d.toast('💣 YOU HAVE THE BOMB · PLANT IT AT A OR B');
+    } else {
+      const ts = mm.targets.filter(t => !t.remoteId && t.soldier.team === 't');
+      this.setBomb('carried', ts[Math.floor(Math.random() * ts.length)] ?? null);
+    }
+    this.botSite = map.sites[Math.floor(Math.random() * map.sites.length)] ?? null;
+    this.showBanner(`ROUND ${this.round}`, this.matchLeft <= 0 ? 'LAST ROUND' : `First to ${ROUNDS_TO_WIN} · ${this.side === 'ct' ? 'Defend the bombsites' : 'Plant the bomb'}`, 2.2);
+  }
+
+  private setBomb(state: Match['bomb'], carrier: BotTarget | 'player' | null) {
+    this.bomb = state;
+    this.carrier = carrier;
+    this.bombMesh.removeFromParent();
+    const map = this.d.mapMgr.currentMap;
+    if (state === 'carried' && carrier && carrier !== 'player') {
+      carrier.group.add(this.bombMesh);
+      this.bombMesh.position.set(0, 1.05, -0.24);
+      this.bombMesh.rotation.set(Math.PI / 2, 0, 0);
+      this.bombMesh.visible = true;
+    } else if ((state === 'dropped' || state === 'planted') && map) {
+      map.group.add(this.bombMesh);
+      this.bombMesh.position.copy(this.bombPos);
+      this.bombMesh.rotation.set(0, Math.random() * 6, 0);
+      this.bombMesh.visible = true;
+    } else {
+      this.bombMesh.visible = false;
+    }
+    this.bombTag.classList.toggle('hidden', !(state === 'carried' && carrier === 'player'));
+  }
+
+  private siteAt(p: THREE.Vector3): BombsiteDef | null {
+    for (const s of this.d.mapMgr.currentMap?.sites ?? []) {
+      if (Math.hypot(p.x - s.x, p.z - s.z) <= s.radius + 0.6 && Math.abs(p.y - s.y) < 2.2) return s;
+    }
+    return null;
+  }
+
+  private groundPoint(p: THREE.Vector3) {
+    const y = this.d.mapMgr['physics'].getGroundY(p.x, p.z, p.y + 0.6);
+    return new THREE.Vector3(p.x, y, p.z);
+  }
+
+  private showBanner(title: string, sub: string, secs: number, cls = '') {
+    this.banner.className = `round-banner ${cls}`;
+    this.banner.innerHTML = `<div class="rb-t">${title}</div><div class="rb-s">${sub}</div>`;
+    clearTimeout((this.banner as unknown as { _t?: number })._t);
+    (this.banner as unknown as { _t?: number })._t = window.setTimeout(() => this.banner.classList.add('hidden'), secs * 1000);
+  }
+
+  private endRound(winner: Side, reason: string) {
+    if (this.phase === 'post' || this.phase === 'over') return;
+    this.phase = 'post';
+    this.phaseLeft = POST_TIME;
+    this.d.mapMgr.frozen = false;
+    this.holding = false;
+    this.score[winner]++;
+    this.lastPlayerAlive = this.d.playerAlive();
+    const mine = winner === this.side;
+    this.showBanner(winner === 'ct' ? 'COUNTER-TERRORISTS WIN' : 'TERRORISTS WIN', reason, POST_TIME, winner === 'ct' ? 'ct' : 't');
+    AudioEngine.playRadio(winner === 'ct' ? 'ct_win' : 't_win');
+    this.d.addMoney(mine ? WIN_MONEY : LOSS_MONEY, mine ? 'ROUND WON' : 'ROUND LOST');
+    if (this.plantedBy === 't' && this.side === 't' && !mine) this.d.addMoney(PLANT_MONEY, 'BOMB PLANTED');
+  }
+
+  private explode() {
+    const p = this.bombPos.clone().add(new THREE.Vector3(0, 0.4, 0));
+    for (let i = 0; i < 5; i++) {
+      this.d.effects.spawnExplosion(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3)));
+    }
+    AudioEngine.playExplosion();
+    for (const t of this.d.mapMgr.targets) {
+      if (t.remoteId || t.downTimer > 0) continue;
+      const dist = t.group.position.distanceTo(this.bombPos);
+      if (dist < 14) this.d.mapMgr.damageTarget(t, Math.round(500 * (1 - dist / 14)), t.group.position.clone().sub(this.bombPos).normalize());
+    }
+    if (this.d.playerAlive()) {
+      const dist = this.d.playerPos().distanceTo(this.bombPos);
+      if (dist < 18) this.d.damagePlayer(Math.round(220 * (1 - dist / 18)));
+    }
+    this.setBomb('gone', null);
+    this.endRound('t', 'The bomb exploded');
+  }
+
+  update(dt: number) {
+    if (!this.mode || this.phase === 'over') return;
+    this.matchLeft = Math.max(0, this.matchLeft - dt);
+
+    if (this.mode === 'tdm') {
+      if (this.matchLeft <= 0) this.finish();
+      return;
+    }
+
+    const mm = this.d.mapMgr;
+    this.phaseLeft -= dt;
+    const pos = this.d.playerPos();
+    const alive = this.d.playerAlive();
+
+    if (this.phase === 'freeze') {
+      if (this.phaseLeft <= 0) {
+        this.phase = 'live';
+        this.phaseLeft = ROUND_TIME;
+        mm.frozen = false;
+        AudioEngine.playRadio('round_start');
+      }
+    } else if (this.phase === 'post') {
+      if (this.phaseLeft <= 0) {
+        if (this.score.ct >= ROUNDS_TO_WIN || this.score.t >= ROUNDS_TO_WIN || this.matchLeft <= 0) this.finish();
+        else this.newRound();
+      }
+      this.updateUi(pos, alive);
+      return;
+    }
+
+    // The carrier died: drop the bomb where they fell
+    if (this.bomb === 'carried') {
+      const c = this.carrier;
+      const dead = c === 'player' ? !alive : (!c || c.downTimer > 0);
+      if (dead) {
+        const at = c === 'player' ? pos : c ? c.group.position : null;
+        if (at) { this.bombPos.copy(this.groundPoint(at)); this.setBomb('dropped', null); }
+        else this.setBomb('gone', null);
+        this.plantProgress = 0;
+        if (this.side === 't') this.d.toast('💣 BOMB DROPPED');
+      }
+    }
+
+    if (this.phase === 'live') {
+      this.updateCarrierBots(dt);
+      // Player picks the dropped bomb up by walking over it
+      if (this.bomb === 'dropped' && this.side === 't' && alive && pos.distanceTo(this.bombPos) < 1.4) {
+        this.setBomb('carried', 'player');
+        this.d.toast('💣 YOU PICKED UP THE BOMB');
+      }
+      // Player planting
+      const site = this.siteAt(pos);
+      if (this.bomb === 'carried' && this.carrier === 'player' && alive && site && this.holding && this.d.playerSpeed() < 1.2) {
+        this.plantProgress += dt;
+        if (this.plantProgress >= PLANT_TIME) this.plant(this.groundPoint(pos), 'player');
+      } else if (this.carrier === 'player') this.plantProgress = 0;
+
+      if (this.teamAlive('t') === 0) this.endRound('ct', 'All Terrorists eliminated');
+      else if (this.teamAlive('ct') === 0) this.endRound('t', 'All Counter-Terrorists eliminated');
+      else if (this.phaseLeft <= 0) this.endRound('ct', 'Time ran out · bomb not planted');
+    } else if (this.phase === 'planted') {
+      // Beeps speed up as the timer runs down
+      this.beepT -= dt;
+      const urgent = this.phaseLeft < 10;
+      if (this.beepT <= 0) {
+        this.beepT = this.phaseLeft < 5 ? 0.18 : urgent ? 0.4 : 0.95;
+        AudioEngine.playBombBeep(urgent);
+        this.bombLed.color.setHex(0xffffff);
+        setTimeout(() => this.bombLed.color.setHex(0xff2020), 80);
+      }
+      this.updateDefuseBots(dt);
+      // Player defusing
+      if (this.side === 'ct' && alive && this.holding && pos.distanceTo(this.bombPos) < 1.8 && this.d.playerSpeed() < 1.2) {
+        this.defuseProgress += dt;
+        if (this.defuseProgress >= DEFUSE_TIME) this.defused();
+      } else if (!this.defuser) this.defuseProgress = 0;
+
+      if (this.phase === 'planted') {
+        if (this.teamAlive('ct') === 0) this.endRound('t', 'All Counter-Terrorists eliminated');
+        else if (this.phaseLeft <= 0) this.explode();
+      }
+    }
+    this.updateUi(pos, alive);
+  }
+
+  private plant(at: THREE.Vector3, by: BotTarget | 'player') {
+    this.bombPos.copy(at);
+    this.setBomb('planted', null);
+    this.phase = 'planted';
+    this.phaseLeft = BOMB_TIME;
+    this.plantedBy = 't';
+    this.beepT = 0;
+    this.plantProgress = 0;
+    AudioEngine.playRadio('bomb_planted');
+    const site = this.siteAt(at)?.id ?? '';
+    this.showBanner('BOMB PLANTED', `Site ${site} · ${BOMB_TIME} seconds`, 2.5, 't');
+    if (by !== 'player') this.d.mapMgr.setPath(by, null);
+  }
+
+  private defused() {
+    this.setBomb('gone', null);
+    AudioEngine.playRadio('bomb_defused');
+    this.endRound('ct', 'The bomb has been defused');
+  }
+
+  private updateCarrierBots(dt: number) {
+    const mm = this.d.mapMgr;
+    this.repathT -= dt;
+    if (this.bomb === 'carried' && this.carrier && this.carrier !== 'player') {
+      const c = this.carrier;
+      if (!c.path && this.botSite && this.nav) {
+        const goal = new THREE.Vector3(this.botSite.x + (Math.random() - 0.5) * 2, this.botSite.y, this.botSite.z + (Math.random() - 0.5) * 2);
+        mm.setPath(c, this.nav.path(c.group.position, goal));
+      }
+      if (c.atGoal) {
+        if (this.siteAt(c.group.position)) {
+          this.plantProgress += dt;
+          c.soldier.velocity.set(0, 0, 0);
+          if (this.plantProgress >= PLANT_TIME) this.plant(this.groundPoint(c.group.position), c);
+        } else mm.setPath(c, null); // ended short of the site: find a new way next frame
+      }
+    } else if (this.bomb === 'dropped' && this.repathT <= 0 && this.nav) {
+      this.repathT = 1;
+      // Nearest living T bot fetches the bomb (unless the player is a T close by)
+      const pos = this.d.playerPos();
+      if (this.side === 't' && this.d.playerAlive() && pos.distanceTo(this.bombPos) < 12) return;
+      let best: BotTarget | null = null, bd = 1e9;
+      for (const t of mm.targets) {
+        if (t.remoteId || t.soldier.team !== 't' || t.downTimer > 0) continue;
+        const dd = t.group.position.distanceTo(this.bombPos);
+        if (dd < bd) { bd = dd; best = t; }
+      }
+      if (best) {
+        if (bd < 1.3) { mm.setPath(best, null); this.setBomb('carried', best); }
+        else if (!best.path || best.atGoal) mm.setPath(best, this.nav.path(best.group.position, this.bombPos));
+      }
+    }
+  }
+
+  private updateDefuseBots(dt: number) {
+    const mm = this.d.mapMgr;
+    if (!this.nav) return;
+    if (!this.guardsSent) {
+      this.guardsSent = true;
+      for (const t of mm.targets) {
+        if (t.remoteId || t.downTimer > 0) continue;
+        if (t.soldier.team === 'ct') mm.setPath(t, this.nav.path(t.group.position, this.bombPos));
+        else {
+          const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 4;
+          const g = this.groundPoint(new THREE.Vector3(this.bombPos.x + Math.cos(a) * r, this.bombPos.y + 1, this.bombPos.z + Math.sin(a) * r));
+          mm.setPath(t, this.nav.path(t.group.position, this.nav.clear(this.bombPos, g) ? g : this.bombPos));
+        }
+      }
+    }
+    if (this.defuser && this.defuser.downTimer > 0) { this.defuser = null; this.defuseProgress = 0; }
+    if (!this.defuser) {
+      for (const t of mm.targets) {
+        if (t.remoteId || t.soldier.team !== 'ct' || t.downTimer > 0) continue;
+        if (t.group.position.distanceTo(this.bombPos) < 1.2) { this.defuser = t; break; }
+      }
+    }
+    if (this.defuser) {
+      this.defuser.soldier.velocity.set(0, 0, 0);
+      this.defuseProgress += dt;
+      if (this.defuseProgress >= DEFUSE_TIME) this.defused();
+    }
+  }
+
+  private updateUi(pos: THREE.Vector3, alive: boolean) {
+    let label = '', prog = 0, btn = '';
+    if (this.phase === 'live' && this.carrier === 'player' && alive && this.siteAt(pos)) {
+      btn = '💣 PLANT';
+      if (this.plantProgress > 0) { label = 'PLANTING THE BOMB…'; prog = this.plantProgress / PLANT_TIME; }
+    }
+    if (this.phase === 'planted' && this.side === 'ct' && alive && pos.distanceTo(this.bombPos) < 1.8) btn = '✂ DEFUSE';
+    if (this.phase === 'planted' && this.defuseProgress > 0) {
+      label = !this.defuser ? 'DEFUSING…' : this.side === 'ct' ? 'TEAMMATE DEFUSING…' : 'ENEMY DEFUSING!';
+      prog = this.defuseProgress / DEFUSE_TIME;
+    }
+    if (this.phase === 'live' && this.side === 'ct' && this.plantProgress > 0 && this.carrier !== 'player') {
+      // CTs hear the plant start
+      label = 'ENEMY PLANTING!';
+      prog = this.plantProgress / PLANT_TIME;
+    }
+    this.actionBtn.classList.toggle('hidden', !btn);
+    if (btn && this.actionBtn.textContent !== btn) this.actionBtn.textContent = btn;
+    this.progWrap.classList.toggle('hidden', !label);
+    if (label) {
+      this.progLbl.textContent = label;
+      this.progBar.style.width = `${Math.min(100, prog * 100)}%`;
+    }
+  }
+
+  private finish() {
+    if (this.phase === 'over') return;
+    this.phase = 'over';
+    this.d.mapMgr.frozen = false;
+    this.holding = false;
+    this.actionBtn.classList.add('hidden');
+    this.progWrap.classList.add('hidden');
+    this.bombTag.classList.add('hidden');
+    this.banner.classList.add('hidden');
+    const { ct, t } = this.score;
+    this.d.onMatchEnd(ct === t ? null : ct > t ? 'ct' : 't', { ...this.score });
+  }
+
+  /** Living teammate bots for the spectator camera. */
+  spectateTargets() {
+    return this.d.mapMgr.targets.filter(t => !t.remoteId && t.soldier.team === this.side && t.downTimer <= 0);
+  }
+}

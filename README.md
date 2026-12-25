@@ -11,6 +11,11 @@ npm start        # serve dist/ with server.js
 
 - 32 weapons (rifles, SMGs, shotguns, snipers, pistols, Zeus, knife, 3 grenades). Pick a primary and a pistol under **🔫 LOADOUT** in the lobby or pause menu.
 - Start screen → home hub (soldier on show, PLAY / FRIENDS-ONLINE / LOADOUT) → mode, map and **bot difficulty** (Easy / Normal / Hard).
+- **Bomb Defusal 5v5** (offline vs bots): rounds with no respawn; Terrorists plant the bomb at A or B (hold PLANT / E for 3.2 s),
+  Counter-Terrorists defuse it (hold DEFUSE / E for 5 s, bomb timer 40 s). Win by eliminating the other side, by the bomb, or by the
+  clock. Round money ($3250 win / $1400 loss), first to 8 rounds or most rounds when the match time (5/10/15/20 min) runs out.
+  Dead players spectate teammates. Play CT or T with SWITCH SIDE on the home screen.
+- **Team Deathmatch**: team kill score until the match time runs out, then a results screen.
 - **Buy menu**: you spawn with a knife and your loadout pistol and $4000; the buy menu opens for 15 s after every spawn
   (cart button or **B** reopens it while time remains). Kills pay $300. Bots really shoot: you can die and respawn.
 - 6 maps: Dustline, Mirage Yard, Cargo Aim, Samarkand Bazaar, Highrise Office, Pit Arena.

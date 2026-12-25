@@ -232,7 +232,7 @@ class AudioEngineImpl {
   }
 
   /** Plays tactical radio squelch + spoken announcer callout. */
-  playRadio(cue: 'bomb_planted' | 'ct_win' | 't_win' | 'round_start') {
+  playRadio(cue: 'bomb_planted' | 'bomb_defused' | 'ct_win' | 't_win' | 'round_start') {
     const v = this.radioGain;
     if (v <= 0.02) return;
 
@@ -242,6 +242,7 @@ class AudioEngineImpl {
 
     const phrases: Record<typeof cue, string> = {
       bomb_planted: 'Bomb has been planted.',
+      bomb_defused: 'Bomb has been defused.',
       ct_win: 'Counter-Terrorists win.',
       t_win: 'Terrorists win.',
       round_start: 'Lock and load. Move out!',
@@ -257,6 +258,11 @@ class AudioEngineImpl {
         window.speechSynthesis.speak(u);
       }
     } catch { /* ignore unsupported TTS */ }
+  }
+
+  /** Planted bomb beep; higher and sharper near the end. */
+  playBombBeep(urgent: boolean) {
+    this.tone(urgent ? 2300 : 1900, urgent ? 2300 : 1900, 0.07, 0.16, 'square');
   }
 
   playUiClick() {
