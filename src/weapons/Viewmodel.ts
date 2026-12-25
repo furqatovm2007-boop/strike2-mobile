@@ -358,7 +358,7 @@ export class ViewmodelController {
         const yawKick = THREE.MathUtils.degToRad(pat[0]) * (opts.crouching ? 0.72 : 1);
         const pitchKick = THREE.MathUtils.degToRad(pat[1]) * (opts.crouching ? 0.72 : 1);
 
-        let spread = (def.scopeZoom && !this.scoped) ? (def.noscopeSpread ?? 0.06) : def.baseSpread;
+        let spread = (def.scopeZoom && !this.scoped) ? (def.noscopeSpread ?? 0.025) : def.baseSpread;
         if (opts.crouching) spread *= 0.65;
         if (!opts.grounded) spread += 0.06;
         // Bloom grows from the second shot of a burst (burstIndex was already advanced for this one)

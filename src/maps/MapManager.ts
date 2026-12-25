@@ -74,6 +74,15 @@ export interface BotTarget {
   burstLeft?: number;
   /** Bomb mode: a path that overrides the patrol route; `atGoal` once its end is reached. */
   path?: THREE.Vector3[] | null;
+  /** Seconds left standing still to fight a target the bot can see. */
+  engageT?: number;
+  relYawRaw?: number;
+  /** Seconds the bot stays alert after being hit (sees all around). */
+  alertT?: number;
+  /** Display name (kill feed, teammate tag). */
+  name?: string;
+  /** Angle (rad) between the bot's body and its target after turning this frame. */
+  facing?: number;
   pathIdx?: number;
   atGoal?: boolean;
 }
@@ -85,6 +94,8 @@ export const DIFFICULTY: Record<Difficulty, { hit: number; react: number; cd: [n
   normal: { hit: 0.38, react: 0.65, cd: [1.1, 2.2], burst: 3, dmg: 17, range: 40 },
   hard: { hit: 0.55, react: 0.32, cd: [0.6, 1.3], burst: 4, dmg: 23, range: 50 },
 };
+
+const BOT_NAMES = ['Aziz', 'Bobur', 'Sardor', 'Jasur', 'Timur', 'Dilshod', 'Rustam', 'Sanjar', 'Otabek', 'Ulug\'bek', 'Farrux', 'Botir'];
 
 function makeNameTag(name: string, team: 'ct' | 't') {
   const c = document.createElement('canvas');
@@ -121,7 +132,7 @@ export class MapManager {
 
   onBotFire: ((from: THREE.Vector3, to: THREE.Vector3, team: 'ct' | 't') => void) | null = null;
   /** A bot bullet hit the player. */
-  onPlayerHit: ((dmg: number, from: THREE.Vector3, headshot: boolean, team: 'ct' | 't') => void) | null = null;
+  onPlayerHit: ((dmg: number, from: THREE.Vector3, headshot: boolean, team: 'ct' | 't', shooter?: BotTarget) => void) | null = null;
   difficulty: Difficulty = 'normal';
   /** Team the bots treat as "the player's" (enemy bots shoot at the player). */
   playerTeam: 'ct' | 't' = 'ct';
@@ -227,6 +238,9 @@ export class MapManager {
       for (const hm of soldier.hitMeshes) {
         hm.userData.target = t;
       }
+      t.name = BOT_NAMES[this.targets.length % BOT_NAMES.length];
+      // Teammates carry a floating name tag so you can tell friend from foe at a glance
+      if (modeId !== 'gungame' && modeId !== 'practice' && route.team === this.playerTeam) group.add(makeNameTag(t.name, route.team));
       this.targets.push(t);
     }
   }
@@ -262,7 +276,7 @@ export class MapManager {
   /** Bots don't move or shoot (round freeze time). */
   frozen = false;
   /** Every bot/remote kill: victim and the killer's team. */
-  onKill: ((victim: BotTarget, killerTeam: 'ct' | 't' | null) => void) | null = null;
+  onKill: ((victim: BotTarget, killerTeam: 'ct' | 't' | null, killer?: BotTarget, headshot?: boolean) => void) | null = null;
 
   /** Puts every bot back at its spawn, alive, for a new round. */
   resetBots() {
@@ -346,6 +360,7 @@ export class MapManager {
       return false;
     }
     target.hp -= dmg;
+    target.alertT = 3;
     if (target.hp <= 0) {
       target.hp = 0;
       target.downTimer = this.noRespawn ? 1e9 : this.currentModeId === 'tdm' || this.currentModeId === 'gungame' ? 2.4 : 4.2;
@@ -402,6 +417,10 @@ export class MapManager {
 
       // Waypoint patrol with smooth stairs/platform height following
       if (this.frozen) {
+        s.velocity.set(0, 0, 0);
+      } else if ((t.engageT ?? 0) > 0) {
+        // In a firefight: stand and shoot instead of walking on
+        t.engageT! -= dt;
         s.velocity.set(0, 0, 0);
       } else if (t.path) {
         const wp = t.path[Math.min(t.pathIdx ?? 0, t.path.length - 1)];
@@ -485,10 +504,16 @@ export class MapManager {
         const ax = aimTarget.x - t.group.position.x;
         const az = aimTarget.z - t.group.position.z;
         const targetYaw = Math.atan2(ax, az);
-        const relYaw = this.shortestAngleDiff(t.group.rotation.y, targetYaw);
-        if (t.pauseTimer > 0 && Math.abs(relYaw) < 1.3) {
-          t.group.rotation.y += relYaw * Math.min(1, dt * 3.5);
+        let relYaw = this.shortestAngleDiff(t.group.rotation.y, targetYaw);
+        t.relYawRaw = relYaw;
+        // Turn the whole body toward a target in view (or a close one), so you see them face you first
+        const seen = (t.seeTimer ?? 0) > 0;
+        if (seen || (t.pauseTimer > 0 && Math.abs(relYaw) < 1.3)) {
+          const turn = Math.sign(relYaw) * Math.min(Math.abs(relYaw), dt * (seen ? 5.5 : 3.5));
+          t.group.rotation.y += turn;
+          relYaw -= turn;
         }
+        t.facing = Math.abs(relYaw);
         s.aimYawOffset = THREE.MathUtils.clamp(relYaw, -0.75, 0.75);
         s.aimPitch = THREE.MathUtils.clamp((aimTarget.y - (t.group.position.y + 1.45)) / Math.max(2, bestDist), -0.35, 0.35);
       } else {
@@ -499,10 +524,15 @@ export class MapManager {
       // LOS-gated gunfire bursts so bots don't shoot through walls
       // Bots need a reaction time with the target in sight, then fire short bursts.
       const D = DIFFICULTY[this.difficulty];
-      const visible = !!aimTarget && bestDist < D.range && this.currentModeId !== 'practice' && this.hasLineOfSight(myEye, aimTarget);
+      // Field of view: a target behind the bot is only noticed up close, or after the bot was shot
+      const inView = (t.seeTimer ?? 0) > 0 || Math.abs(t.relYawRaw ?? 0) < 1.9 || bestDist < 5 || (t.alertT ?? 0) > 0;
+      if (t.alertT) t.alertT = Math.max(0, t.alertT - dt);
+      const visible = !!aimTarget && inView && bestDist < D.range && this.currentModeId !== 'practice' && this.hasLineOfSight(myEye, aimTarget);
       t.seeTimer = visible ? (t.seeTimer ?? 0) + dt : 0;
+      if (visible && !this.frozen) t.engageT = 0.7;
       t.fireCd -= dt;
-      if (visible && aimTarget && t.fireCd <= 0 && t.seeTimer >= D.react && !this.frozen) {
+      // Only shoots once the body actually faces the target
+      if (visible && aimTarget && t.fireCd <= 0 && t.seeTimer >= D.react && !this.frozen && (t.facing ?? 0) < 0.3) {
         if (!t.burstLeft) t.burstLeft = D.burst;
         t.burstLeft--;
         t.fireCd = t.burstLeft > 0 ? 0.11 : D.cd[0] + Math.random() * (D.cd[1] - D.cd[0]);
@@ -524,9 +554,9 @@ export class MapManager {
           const dmg = Math.round(D.dmg * (hs ? 2.5 : 1) * (0.85 + Math.random() * 0.3));
           if (targetBot) {
             this.tmpDir.copy(targetBot.group.position).sub(t.group.position).normalize();
-            if (this.damageTarget(targetBot, dmg, this.tmpDir.clone(), hs)) this.onKill?.(targetBot, s.team);
+            if (this.damageTarget(targetBot, dmg, this.tmpDir.clone(), hs)) this.onKill?.(targetBot, s.team, t, hs);
           } else {
-            this.onPlayerHit?.(dmg, t.group.position.clone(), hs, s.team);
+            this.onPlayerHit?.(dmg, t.group.position.clone(), hs, s.team, t);
           }
         }
       } else if (!visible) {

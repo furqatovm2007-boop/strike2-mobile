@@ -1767,3 +1767,31 @@ html, body, #app {
 .me-btns .me-again { background: linear-gradient(180deg, #f6b94c, #e0902d); color: #1b1206; border-color: transparent; }
 
 .match-center-box { position: relative; }
+
+/* ---------- Kill feed, hit direction, kill marker, callouts ---------- */
+.hud-fx { position: absolute; inset: 0; pointer-events: none; z-index: 25; }
+.kfeed { position: absolute; right: 142px; top: 46px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.kf-row { display: flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 6px; background: rgba(8,12,18,0.68); font-weight: 800; font-size: 11px; line-height: 1.1; color: #e7edf5; animation: kfIn .25s ease-out; transition: opacity .4s; }
+.kf-row.me { background: rgba(120,20,20,0.55); box-shadow: inset 0 0 0 1px rgba(255,120,110,0.7); }
+.kf-row.out { opacity: 0; }
+.kf-row b.ct { color: #8ec5ff; } .kf-row b.t { color: #ffc46b; }
+.kf-gun svg { width: 34px; height: 14px; display: block; }
+.kf-gun { color: #e7edf5; display: inline-flex; }
+.kf-hs { color: #ff6a5a; font-size: 13px; }
+@keyframes kfIn { from { opacity: 0; transform: translateX(14px); } }
+.dmg-dir { position: absolute; left: 50%; top: 50%; width: min(56vh, 300px); height: min(56vh, 300px); animation: dmgFade 1.5s ease-out forwards; }
+.dmg-dir i { position: absolute; left: 50%; top: 0; width: 46%; height: 18%; transform: translateX(-50%); border-radius: 50% 50% 0 0 / 100% 100% 0 0; border-top: 7px solid rgba(255,48,40,0.95); filter: drop-shadow(0 0 6px rgba(255,40,30,0.9)); }
+@keyframes dmgFade { 0% { opacity: 1; } 70% { opacity: .8; } 100% { opacity: 0; } }
+.kmark { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%) scale(.4); opacity: 0; }
+.kmark::before, .kmark::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 100%; background: #ff3b30; border-radius: 2px; box-shadow: 0 0 6px rgba(255,59,48,.9); }
+.kmark::before { transform: translate(-50%, -50%) rotate(45deg); } .kmark::after { transform: translate(-50%, -50%) rotate(-45deg); }
+.kmark.hs::before, .kmark.hs::after { background: #ffd166; box-shadow: 0 0 8px rgba(255,209,102,.9); }
+.kmark.anim { animation: kmark .55s ease-out; }
+@keyframes kmark { 0% { opacity: 1; transform: translate(-50%, -50%) scale(1.5); } 40% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(.9); } }
+.kann { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); text-align: center; white-space: nowrap; }
+.kann.hidden { display: none; }
+.kann-t { font-weight: 900; font-size: clamp(22px, 4.6vw, 38px); line-height: 1; letter-spacing: 3px; color: #ffd166; text-shadow: 0 0 18px rgba(255,140,40,.65), 0 2px 0 #7a3b00; font-style: italic; }
+.kann-s { margin-top: 4px; font-weight: 800; font-size: 11px; letter-spacing: 3px; color: #ff8a7a; }
+.kann.small .kann-t { font-size: clamp(14px, 2.6vw, 20px); color: #ff8a7a; text-shadow: 0 0 10px rgba(255,60,40,.6); }
+.kann.anim { animation: kann 1.7s ease-out forwards; }
+@keyframes kann { 0% { opacity: 0; transform: translateX(-50%) scale(1.6); } 12% { opacity: 1; transform: translateX(-50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) translateY(-8px); } }

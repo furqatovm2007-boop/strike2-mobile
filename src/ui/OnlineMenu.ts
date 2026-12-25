@@ -32,6 +32,8 @@ export class OnlineMenu {
       if (el.id === 'om-name') this.net.setName(el.value);
       if (el.id === 'om-map') this.net.setMap(el.value as MapId);
       if (el.id === 'om-limit') this.net.setKillLimit(Number(el.value));
+      if (el.id === 'om-mode') this.net.setMode(el.value as 'tdm' | 'defusal');
+      if (el.id === 'om-min') this.net.setMinutes(Number(el.value));
     });
     this.root.addEventListener('keydown', e => {
       const el = e.target as HTMLInputElement;
@@ -206,9 +208,15 @@ export class OnlineMenu {
         <label>MAP <select id="om-map" ${n.isHost ? '' : 'disabled'}>
           ${MAP_METAS.map(m => `<option value="${m.id}" ${m.id === p.map ? 'selected' : ''}>${m.name}</option>`).join('')}
         </select></label>
-        <label>KILLS TO WIN <select id="om-limit" ${n.isHost ? '' : 'disabled'}>
-          ${[15, 30, 50].map(k => `<option value="${k}" ${k === p.killLimit ? 'selected' : ''}>${k}</option>`).join('')}
+        <label>MODE <select id="om-mode" ${n.isHost ? '' : 'disabled'}>
+          <option value="tdm" ${p.mode !== 'defusal' ? 'selected' : ''}>TEAM DEATHMATCH</option>
+          <option value="defusal" ${p.mode === 'defusal' ? 'selected' : ''}>BOMB DEFUSAL</option>
         </select></label>
+        ${p.mode === 'defusal' ? `<label>MATCH TIME <select id="om-min" ${n.isHost ? '' : 'disabled'}>
+          ${[5, 10, 15, 20].map(k => `<option value="${k}" ${k === (p.minutes ?? 10) ? 'selected' : ''}>${k} MIN</option>`).join('')}
+        </select></label>` : `<label>KILLS TO WIN <select id="om-limit" ${n.isHost ? '' : 'disabled'}>
+          ${[15, 30, 50].map(k => `<option value="${k}" ${k === p.killLimit ? 'selected' : ''}>${k}</option>`).join('')}
+        </select></label>`}
       </div>
       <div class="om-share">
         <span class="om-code-big">PARTY CODE <b>${p.host}</b></span>

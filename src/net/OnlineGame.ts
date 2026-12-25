@@ -5,6 +5,7 @@ import type { MapManager, BotTarget } from '../maps/MapManager';
 import type { Hud } from '../ui/Hud';
 import { WEAPONS, type WeaponId } from '../weapons/WeaponDefs';
 import type { Incoming, Online, PartyState, Team } from './Online';
+import type { MatchState, BombAction } from '../game/Match';
 
 type V3 = [number, number, number];
 const v3 = (v: THREE.Vector3): V3 => [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)];
@@ -26,6 +27,12 @@ export interface OnlineDeps {
   setViewmodelVisible: (v: boolean) => void;
   exitToMenu: (message?: string) => void;
   onLocalKill: () => void;
+  /** Bomb defusal: start the round rules (the party leader runs them). */
+  startBomb: (team: Team, minutes: number) => void;
+  /** The match result board is up (close the buy menu etc.). */
+  onMatchOver: () => void;
+  onMatchState: (s: MatchState) => void;
+  onBombAction: (from: string, act: BombAction) => void;
 }
 
 const MATCH_SECONDS = 600;
@@ -34,6 +41,7 @@ const RESPAWN_SECONDS = 3;
 /** Runs an online team-deathmatch between party members on top of the normal game loop. */
 export class OnlineGame {
   active = false;
+  mode: 'tdm' | 'defusal' = 'tdm';
   myTeam: Team = 'ct';
   hp = 100;
   dead = false;
@@ -89,6 +97,7 @@ export class OnlineGame {
     this.active = true;
     this.ended = false;
     this.myTeam = me.team;
+    this.mode = party.mode ?? 'tdm';
     this.killLimit = party.killLimit;
     this.score = { ct: 0, t: 0 };
     this.stats.clear();
@@ -99,12 +108,17 @@ export class OnlineGame {
     this.feed.innerHTML = '';
     this.d.startMap(party.map);
     mapMgr.clearBots();
+    mapMgr.playerTeam = this.myTeam;
     for (const m of party.members) this.addMember(m.id, m.name, m.team);
     this.respawn(true);
     hud.setExternalScore(this.score, this.timeLeft);
     this.ui.classList.remove('hidden');
     this.board.classList.add('hidden');
-    hud.showToast(`ONLINE TDM · ${this.myTeam === 'ct' ? 'COUNTER-TERRORISTS' : 'TERRORISTS'} · FIRST TO ${this.killLimit}`);
+    const side = this.myTeam === 'ct' ? 'COUNTER-TERRORISTS' : 'TERRORISTS';
+    if (this.mode === 'defusal') {
+      this.d.startBomb(this.myTeam, party.minutes ?? 10);
+      hud.showToast(`ONLINE BOMB DEFUSAL · ${side}`);
+    } else hud.showToast(`ONLINE TDM · ${side} · FIRST TO ${this.killLimit}`);
   }
 
   stop() {
@@ -181,6 +195,29 @@ export class OnlineGame {
     this.d.net.send({ t: 'spawn', p: [s.x, s.y, s.z] });
   }
 
+  /** Bomb rounds: back at a spawn for the new round (position already set by the caller). */
+  markAlive(p: THREE.Vector3) {
+    this.hp = 100;
+    this.dead = false;
+    this.deathEl.classList.add('hidden');
+    this.d.setViewmodelVisible(true);
+    this.d.net.send({ t: 'spawn', p: v3(p) });
+  }
+
+  /** Damage with no enemy shooter (the bomb blast). */
+  selfDamage(dmg: number) {
+    if (this.dead || this.ended) return;
+    this.hp -= this.d.absorb(dmg, false);
+    this.dmgAlpha = 0.85;
+    if (this.hp <= 0) this.die(this.d.net.code, false);
+  }
+
+  /** Bomb defusal over (decided by the party leader's round rules). */
+  finishRounds(winner: Team | null, score: { ct: number; t: number }) {
+    this.score = { ...score };
+    this.finish(winner ?? (score.ct >= score.t ? 'ct' : 't'));
+  }
+
   // ---------- outgoing ----------
   private hitRemote(t: BotTarget, dmg: number, hs: boolean, dir: THREE.Vector3) {
     if (!this.active || this.dead || !t.remoteId) return;
@@ -248,6 +285,12 @@ export class OnlineGame {
       case 'end':
         this.showEnd(m.winner, m.score);
         break;
+      case 'mstate':
+        this.d.onMatchState(m.s);
+        break;
+      case 'bomb':
+        this.d.onBombAction(m.from, m.act);
+        break;
       case 'leave':
         mapMgr.removeRemote(m.from);
         break;
@@ -260,29 +303,40 @@ export class OnlineGame {
     this.hp -= this.d.absorb(dmg, hs);
     this.dmgAlpha = Math.min(0.85, this.dmgAlpha + 0.25 + dmg / 200);
     AudioEngine.playHit(hs);
-    void dir;
-    if (this.hp <= 0) {
-      this.hp = 0;
-      this.dead = true;
-      this.respawnAt = performance.now() + RESPAWN_SECONDS * 1000;
-      const w = 'ak47';
-      this.d.net.send({ t: 'die', by: from, hs, w });
-      this.recordKill(from, this.d.net.code, w, hs);
-      this.d.setViewmodelVisible(false);
-      this.deathEl.innerHTML = `<div class="og-death-t">KILLED BY <b class="${this.teams.get(from) ?? ''}">${esc(this.names.get(from) ?? from)}</b>${hs ? ' · HEADSHOT' : ''}</div><div class="og-death-s">Respawning…</div>`;
-      this.deathEl.classList.remove('hidden');
-    }
+    // Hit-direction arc: the shot came along `dir`, so the shooter is the other way
+    const pl = this.d.getPlayer();
+    const bx = -dir.x, bz = -dir.z;
+    const fx = -Math.sin(pl.yaw), fz = -Math.cos(pl.yaw), rx = Math.cos(pl.yaw), rz = -Math.sin(pl.yaw);
+    this.d.hud.showDamageFrom(Math.atan2(bx * rx + bz * rz, bx * fx + bz * fz));
+    if (this.hp <= 0) this.die(from, hs);
+  }
+
+  private die(from: string, hs: boolean) {
+    this.hp = 0;
+    this.dead = true;
+    const rounds = this.mode === 'defusal';
+    this.respawnAt = rounds ? Infinity : performance.now() + RESPAWN_SECONDS * 1000;
+    const w = 'ak47';
+    this.d.net.send({ t: 'die', by: from, hs, w });
+    this.recordKill(from, this.d.net.code, w, hs);
+    this.d.setViewmodelVisible(false);
+    const self = from === this.d.net.code;
+    this.deathEl.innerHTML = `<div class="og-death-t">${self ? 'KILLED BY THE BOMB' : `KILLED BY <b class="${this.teams.get(from) ?? ''}">${esc(this.names.get(from) ?? from)}</b>${hs ? ' · HEADSHOT' : ''}`}</div>`
+      + `<div class="og-death-s">${rounds ? 'Spectating teammates until the next round · tap to switch' : 'Respawning…'}</div>`;
+    this.deathEl.classList.remove('hidden');
   }
 
   private recordKill(killer: string, victim: string, _w: string, hs: boolean) {
     const kTeam = this.teams.get(killer);
-    if (kTeam) this.score[kTeam]++;
+    const rounds = this.mode === 'defusal';
+    if (kTeam && !rounds && killer !== victim) this.score[kTeam]++;
     const ks = this.stats.get(killer); if (ks) ks.k++;
     const vs = this.stats.get(victim); if (vs) vs.d++;
     if (killer === this.d.net.code) this.d.onLocalKill();
     const kn = esc(this.names.get(killer) ?? killer), vn = esc(this.names.get(victim) ?? victim);
     this.pushFeed(`<b class="${kTeam ?? ''}">${kn}</b> <span class="og-gun">${hs ? '🎯' : '✖'}</span> <b class="${this.teams.get(victim) ?? ''}">${vn}</b>`,
       killer === this.d.net.code || victim === this.d.net.code ? 'me' : '');
+    if (rounds) return;
     this.d.hud.setExternalScore(this.score, this.timeLeft);
     // The party leader decides when the match is over
     if (this.d.net.isHost && !this.ended && (this.score.ct >= this.killLimit || this.score.t >= this.killLimit)) {
@@ -324,6 +378,7 @@ export class OnlineGame {
     if (this.ended) return;
     this.ended = true;
     this.score = { ...score };
+    this.d.onMatchOver();
     const won = winner === this.myTeam;
     this.renderBoard(true, `${winner === 'ct' ? 'COUNTER-TERRORISTS' : 'TERRORISTS'} WIN · <span class="${won ? 'win' : 'lose'}">${won ? 'VICTORY' : 'DEFEAT'}</span>`);
     AudioEngine.playRadio('round_start');
@@ -339,15 +394,16 @@ export class OnlineGame {
     const { net } = this.d;
     // Wall-clock timers: every player's clock agrees even when frame rates differ
     this.timeLeft = Math.max(0, (this.endsAt - performance.now()) / 1000);
-    if (this.timeLeft <= 0 && net.isHost && !this.ended) {
+    const rounds = this.mode === 'defusal';
+    if (!rounds && this.timeLeft <= 0 && net.isHost && !this.ended) {
       this.finish(this.score.ct >= this.score.t ? 'ct' : 't');
     }
 
-    this.d.hud.setExternalScore(this.score, this.timeLeft);
+    if (!rounds) this.d.hud.setExternalScore(this.score, this.timeLeft);
     this.syncTimer -= dt;
     if (this.syncTimer <= 0) { this.syncTimer = 1; this.syncRoster(); }
 
-    if (this.dead && !this.ended) {
+    if (this.dead && !this.ended && Number.isFinite(this.respawnAt)) {
       const left = (this.respawnAt - performance.now()) / 1000;
       const sub = this.deathEl.querySelector('.og-death-s');
       if (sub) sub.textContent = `Respawning in ${Math.max(0, Math.ceil(left))}…`;

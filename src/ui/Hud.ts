@@ -297,6 +297,76 @@ export class Hud {
     }
   }
 
+  // ---------- kill feed, hit direction, kill marker, multi-kill callouts ----------
+  private fxLayer: HTMLDivElement | null = null;
+  private feedEl!: HTMLDivElement;
+  private annEl!: HTMLDivElement;
+  private killMarkEl!: HTMLDivElement;
+  private streak = 0;
+  private streakAt = 0;
+
+  private fx() {
+    if (!this.fxLayer) {
+      this.fxLayer = document.createElement('div');
+      this.fxLayer.className = 'hud-fx';
+      this.fxLayer.innerHTML = '<div class="kfeed"></div><div class="kann hidden"></div><div class="kmark"></div>';
+      this.root.appendChild(this.fxLayer);
+      this.feedEl = this.fxLayer.querySelector('.kfeed')!;
+      this.annEl = this.fxLayer.querySelector('.kann')!;
+      this.killMarkEl = this.fxLayer.querySelector('.kmark')!;
+    }
+    return this.fxLayer;
+  }
+
+  /** Adds a kill to the feed (top right). `me` highlights rows you took part in. */
+  pushKill(killer: string, kTeam: 'ct' | 't' | null, victim: string, vTeam: 'ct' | 't', weapon: WeaponId | 'bomb', hs: boolean, me: boolean) {
+    this.fx();
+    const esc = (x: string) => x.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+    const row = document.createElement('div');
+    row.className = `kf-row${me ? ' me' : ''}`;
+    const icon = weapon === 'bomb' ? '<span class="kf-bomb">💣</span>' : `<span class="kf-gun">${weaponIcon(weapon)}</span>`;
+    row.innerHTML = `${killer ? `<b class="${kTeam ?? ''}">${esc(killer)}</b>` : ''}${icon}${hs ? '<span class="kf-hs">◎</span>' : ''}<b class="${vTeam}">${esc(victim)}</b>`;
+    this.feedEl.prepend(row);
+    while (this.feedEl.children.length > 4) this.feedEl.lastChild!.remove();
+    setTimeout(() => row.classList.add('out'), 5600);
+    setTimeout(() => row.remove(), 6000);
+  }
+
+  /** Red arc on the screen edge pointing at whoever hit you; `angle` is clockwise from straight ahead. */
+  showDamageFrom(angle: number) {
+    const el = document.createElement('div');
+    el.className = 'dmg-dir';
+    el.style.transform = `translate(-50%, -50%) rotate(${angle}rad)`;
+    el.innerHTML = '<i></i>';
+    this.fx().appendChild(el);
+    setTimeout(() => el.remove(), 1500);
+  }
+
+  /** Big red X on a kill plus DOUBLE / TRIPLE KILL callouts for quick streaks. */
+  killConfirmed(headshot: boolean) {
+    this.fx();
+    this.killMarkEl.className = `kmark show${headshot ? ' hs' : ''}`;
+    void this.killMarkEl.offsetWidth;
+    this.killMarkEl.classList.add('anim');
+    const now = performance.now();
+    this.streak = now - this.streakAt < 4500 ? this.streak + 1 : 1;
+    this.streakAt = now;
+    const names = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'ULTRA KILL', 'RAMPAGE'];
+    const txt = names[Math.min(this.streak, 5)];
+    if (txt) this.announce(txt, headshot ? 'HEADSHOT' : '');
+    else if (headshot) this.announce('HEADSHOT', '', true);
+  }
+
+  announce(text: string, sub = '', small = false) {
+    this.fx();
+    this.annEl.className = `kann${small ? ' small' : ''}`;
+    this.annEl.innerHTML = `<div class="kann-t">${text}</div>${sub ? `<div class="kann-s">${sub}</div>` : ''}`;
+    void this.annEl.offsetWidth;
+    this.annEl.classList.add('anim');
+    clearTimeout((this.annEl as unknown as { _t?: number })._t);
+    (this.annEl as unknown as { _t?: number })._t = window.setTimeout(() => this.annEl.classList.add('hidden'), 1700);
+  }
+
   resetScore() {
     this.ctKills = 0;
     this.roundTime = 115;

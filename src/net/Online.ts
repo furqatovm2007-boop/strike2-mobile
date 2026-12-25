@@ -1,3 +1,4 @@
+import type { MatchState, BombAction } from '../game/Match';
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 import type { MapId } from '../maps/MapBuilder';
 
@@ -15,7 +16,13 @@ import type { MapId } from '../maps/MapBuilder';
 export type Team = 'ct' | 't';
 export interface Member { id: string; name: string; team: Team }
 export interface Friend { code: string; name: string }
-export interface PartyState { host: string; members: Member[]; map: MapId; killLimit: number; inMatch: boolean; seed: number }
+export interface PartyState {
+  host: string; members: Member[]; map: MapId; killLimit: number; inMatch: boolean; seed: number;
+  /** Team deathmatch (respawn, kill target) or bomb defusal (rounds, no respawn). */
+  mode?: 'tdm' | 'defusal';
+  /** Bomb defusal match length in minutes. */
+  minutes?: number;
+}
 
 export type NetMsg =
   | { t: 'lobby'; party: PartyState }
@@ -30,6 +37,8 @@ export type NetMsg =
   | { t: 'spawn'; p: [number, number, number] }
   | { t: 'end'; winner: Team; score: { ct: number; t: number } }
   | { t: 'chat'; text: string }
+  | { t: 'mstate'; s: MatchState }
+  | { t: 'bomb'; act: BombAction }
   | { t: 'leave' };
 
 /** Message as delivered to the game: who sent it. */
@@ -277,7 +286,7 @@ export class Online {
 
   createParty(map: MapId = this.party?.map ?? 'dustline') {
     this.leaveParty(true);
-    this.party = { host: this.code, members: [{ id: this.code, name: this.name, team: 'ct' }], map, killLimit: 30, inMatch: false, seed: 0 };
+    this.party = { host: this.code, members: [{ id: this.code, name: this.name, team: 'ct' }], map, killLimit: 30, inMatch: false, seed: 0, mode: this.party?.mode ?? 'tdm', minutes: this.party?.minutes ?? 10 };
     this.onChange?.();
   }
 
@@ -367,6 +376,18 @@ export class Online {
   setMap(map: MapId) {
     if (!this.isHost || !this.party) return;
     this.party.map = map;
+    this.broadcastLobby();
+  }
+
+  setMode(mode: 'tdm' | 'defusal') {
+    if (!this.isHost || !this.party) return;
+    this.party.mode = mode;
+    this.broadcastLobby();
+  }
+
+  setMinutes(n: number) {
+    if (!this.isHost || !this.party) return;
+    this.party.minutes = n;
     this.broadcastLobby();
   }
 

@@ -129,7 +129,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'awp', name: 'AWP', shortName: 'AWP', slot: 1, price: 4750,
     damage: 115, headshotMult: 4.0, armorPen: 0.98,
     rpm: 41, auto: false, magSize: 5, reserveMax: 30, reloadTime: 3.1,
-    moveSpeed: 0.80, baseSpread: 0.0008, noscopeSpread: 0.068, moveSpread: 0.085,
+    moveSpeed: 0.80, baseSpread: 0.0008, noscopeSpread: 0.012, moveSpread: 0.04,
     scopeZoom: 2.4, killReward: 100,
     recoilPattern: [[0, 4.2]],
     viewOffset: [0.150, -0.112, -0.36],
@@ -198,10 +198,10 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   // ---- Snipers (scope overlay like the AWP) ----
   ssg08: gun({ id: 'ssg08', name: 'SSG 08', shortName: 'SSG 08', slot: 1, category: 'sniper', price: 1700,
     damage: 88, armorPen: 0.85, rpm: 48, auto: false, magSize: 10, reserveMax: 90, reloadTime: 3.7,
-    moveSpeed: 0.92, baseSpread: 0.0009, noscopeSpread: 0.05, moveSpread: 0.03, scopeZoom: 2.4 }),
+    moveSpeed: 0.92, baseSpread: 0.0009, noscopeSpread: 0.012, moveSpread: 0.025, scopeZoom: 2.4 }),
   g3sg1: gun({ id: 'g3sg1', name: 'G3SG1', shortName: 'G3SG1', slot: 1, category: 'sniper', price: 5000,
     damage: 80, armorPen: 0.83, rpm: 240, auto: true, magSize: 20, reserveMax: 90, reloadTime: 4.7,
-    moveSpeed: 0.8, baseSpread: 0.0012, noscopeSpread: 0.06, moveSpread: 0.07, scopeZoom: 2.2, recoilPattern: [[0, 1.6], [0.2, 1.8], [-0.2, 1.9]] }),
+    moveSpeed: 0.8, baseSpread: 0.0012, noscopeSpread: 0.016, moveSpread: 0.04, scopeZoom: 2.2, recoilPattern: [[0, 1.6], [0.2, 1.8], [-0.2, 1.9]] }),
   // ---- SMGs ----
   mp9: gun({ id: 'mp9', name: 'MP9', shortName: 'MP9', slot: 1, category: 'smg', price: 1250,
     damage: 26, armorPen: 0.60, rpm: 857, auto: true, magSize: 30, reserveMax: 120, reloadTime: 2.1,
