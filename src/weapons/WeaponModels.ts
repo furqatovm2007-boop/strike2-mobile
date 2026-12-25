@@ -1,0 +1,664 @@
+import * as THREE from 'three';
+import type { WeaponId } from './WeaponDefs';
+import {
+  AssetLoader,
+  WEAPON_FP_MODEL_KEY,
+  type AnimatedInstance,
+  type ViewmodelClipName,
+} from '../engine/AssetLoader';
+import { getPBRTextures } from '../textures/ProceduralTextures';
+
+export interface WeaponRig {
+  root: THREE.Group;
+  muzzle: THREE.Object3D;
+  ejectPort: THREE.Object3D;
+  magMesh?: THREE.Object3D;
+  slideMesh?: THREE.Object3D;
+  boltMesh?: THREE.Object3D;
+  /** Dedicated spin/tilt pivot on the knife so draw & inspect spin around the grip/ring. */
+  knifePivot?: THREE.Object3D;
+  flashMesh: THREE.Group;
+  anim?: AnimatedInstance<ViewmodelClipName>;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+// Shared PBR materials tuned for PMREM desert HDRI reflections
+let matsInitialized = false;
+let matSteelDark!: THREE.MeshStandardMaterial;
+let matSteelBrushed!: THREE.MeshStandardMaterial;
+let matChrome!: THREE.MeshStandardMaterial;
+let matWalnut!: THREE.MeshStandardMaterial;
+let matOlivePolymer!: THREE.MeshStandardMaterial;
+let matPolymer!: THREE.MeshStandardMaterial;
+let matGoldAccent!: THREE.MeshStandardMaterial;
+let matLensGlass!: THREE.MeshStandardMaterial;
+let matGloveLeather!: THREE.MeshStandardMaterial;
+let matGloveFabric!: THREE.MeshStandardMaterial;
+let matSleeve!: THREE.MeshStandardMaterial;
+let matSleeveCuff!: THREE.MeshStandardMaterial;
+let matSkin!: THREE.MeshStandardMaterial;
+let matWatchLume!: THREE.MeshStandardMaterial;
+
+function ensureMaterials() {
+  if (matsInitialized) return;
+  matsInitialized = true;
+  const metalPbr = getPBRTextures('metal', 128);
+  const woodPbr = getPBRTextures('crate', 128);
+
+  matSteelDark = new THREE.MeshStandardMaterial({
+    color: 0x20252c,
+    metalness: 0.85,
+    roughness: 0.30,
+    normalMap: metalPbr.normalMap,
+    normalScale: new THREE.Vector2(0.18, 0.18),
+    envMapIntensity: 1.45,
+  });
+  matSteelBrushed = new THREE.MeshStandardMaterial({
+    color: 0x505a66,
+    metalness: 0.88,
+    roughness: 0.24,
+    normalMap: metalPbr.normalMap,
+    normalScale: new THREE.Vector2(0.16, 0.16),
+    envMapIntensity: 1.6,
+  });
+  matChrome = new THREE.MeshStandardMaterial({
+    color: 0xdce5ef,
+    metalness: 0.96,
+    roughness: 0.12,
+    envMapIntensity: 1.95,
+  });
+  matWalnut = new THREE.MeshStandardMaterial({
+    color: 0x844c24,
+    metalness: 0.06,
+    roughness: 0.54,
+    normalMap: woodPbr.normalMap,
+    normalScale: new THREE.Vector2(0.26, 0.26),
+    envMapIntensity: 0.75,
+  });
+  matOlivePolymer = new THREE.MeshStandardMaterial({
+    color: 0x3f5337,
+    metalness: 0.14,
+    roughness: 0.50,
+    envMapIntensity: 0.85,
+  });
+  matPolymer = new THREE.MeshStandardMaterial({
+    color: 0x181c22,
+    metalness: 0.18,
+    roughness: 0.56,
+    envMapIntensity: 0.85,
+  });
+  matGoldAccent = new THREE.MeshStandardMaterial({
+    color: 0xe6ac3c,
+    metalness: 0.90,
+    roughness: 0.20,
+    envMapIntensity: 1.7,
+  });
+  matLensGlass = new THREE.MeshStandardMaterial({
+    color: 0x1e6fb8,
+    emissive: 0x072038,
+    metalness: 0.92,
+    roughness: 0.06,
+    envMapIntensity: 2.2,
+  });
+  matGloveLeather = new THREE.MeshStandardMaterial({
+    color: 0x1c2026,
+    roughness: 0.62,
+    metalness: 0.12,
+    envMapIntensity: 0.75,
+  });
+  matGloveFabric = new THREE.MeshStandardMaterial({
+    color: 0x2c333d,
+    roughness: 0.80,
+    metalness: 0.06,
+    envMapIntensity: 0.55,
+  });
+  matSleeve = new THREE.MeshStandardMaterial({
+    color: 0x26384c,
+    roughness: 0.84,
+    metalness: 0.04,
+  });
+  matSleeveCuff = new THREE.MeshStandardMaterial({
+    color: 0x1c2938,
+    roughness: 0.88,
+    metalness: 0.04,
+  });
+  matSkin = new THREE.MeshStandardMaterial({
+    color: 0xd4a17a,
+    roughness: 0.68,
+    metalness: 0.02,
+  });
+  matWatchLume = new THREE.MeshStandardMaterial({
+    color: 0x0c1a16,
+    emissive: 0x1f8f6a,
+    emissiveIntensity: 0.75,
+    roughness: 0.15,
+    metalness: 0.8,
+  });
+}
+
+function box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  return m;
+}
+
+function cyl(rt: number, rb: number, h: number, mat: THREE.Material, x = 0, y = 0, z = 0, rotX = Math.PI / 2) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 12), mat);
+  m.rotation.x = rotX;
+  m.position.set(x, y, z);
+  return m;
+}
+
+/** Connects two exact 3D joints with a tapered cylinder (zero floating seams). */
+function limbSegment(from: THREE.Vector3, to: THREE.Vector3, rFrom: number, rTo: number, mat: THREE.Material) {
+  const dir = to.clone().sub(from);
+  const len = Math.max(0.001, dir.length());
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTo, rFrom, len, 12), mat);
+  mesh.position.copy(from).addScaledVector(dir, 0.5);
+  mesh.quaternion.setFromUnitVectors(UP, dir.normalize());
+  return mesh;
+}
+
+/**
+ * Builds a detailed tactical gloved hand (palm, carbon knuckle armor,
+ * 4 articulated curled fingers, 2-segment thumb, wrist strap, forearm sleeve,
+ * and optional tactical watch on the left wrist).
+ */
+function buildDetailedHand(opts: {
+  side: 'left' | 'right';
+  wristPos: [number, number, number];
+  shoulderPos: [number, number, number];
+  handRot?: [number, number, number];
+  fingerCurl?: number;
+  triggerExtended?: boolean;
+}) {
+  const isLeft = opts.side === 'left';
+  const sign = isLeft ? -1 : 1;
+  const g = new THREE.Group();
+
+  const wrist = new THREE.Vector3(...opts.wristPos);
+  const shoulder = new THREE.Vector3(...opts.shoulderPos);
+  const armDir = shoulder.clone().sub(wrist).normalize();
+  const cuffEnd = wrist.clone().addScaledVector(armDir, 0.048);
+
+  // Neoprene wrist + rolled combat sleeve cuff + tapered forearm extending to shoulder
+  g.add(
+    limbSegment(wrist, cuffEnd, 0.028, 0.033, matSkin),
+    limbSegment(cuffEnd.clone().addScaledVector(armDir, -0.01), cuffEnd.clone().addScaledVector(armDir, 0.035), 0.037, 0.040, matSleeveCuff),
+    limbSegment(cuffEnd, shoulder, 0.038, 0.052, matSleeve),
+  );
+
+  // Left wrist tactical watch
+  if (isLeft) {
+    const watchPos = wrist.clone().addScaledVector(armDir, 0.022);
+    const strap = limbSegment(
+      wrist.clone().addScaledVector(armDir, 0.010),
+      wrist.clone().addScaledVector(armDir, 0.034),
+      0.031, 0.032, matPolymer,
+    );
+    const watchFace = box(0.028, 0.010, 0.026, matSteelBrushed, watchPos.x + 0.008, watchPos.y + 0.026, watchPos.z);
+    const watchDial = box(0.020, 0.004, 0.018, matWatchLume, watchPos.x + 0.008, watchPos.y + 0.030, watchPos.z);
+    g.add(strap, watchFace, watchDial);
+  }
+
+  // Articulated Gloved Hand local group anchored at wrist
+  const hand = new THREE.Group();
+  hand.position.copy(wrist);
+  if (opts.handRot) hand.rotation.set(...opts.handRot);
+
+  // Velcro tactical wrist cuff + sculpted palm + hard-knuckle carbon armor plate
+  hand.add(
+    box(0.058, 0.044, 0.032, matPolymer, 0, 0, -0.005),
+    box(0.062, 0.038, 0.068, matGloveFabric, 0, 0.002, -0.048),
+    box(0.058, 0.018, 0.062, matGloveLeather, 0, -0.016, -0.048), // padded leather palm
+    box(0.060, 0.010, 0.024, matSteelBrushed, 0, 0.022, -0.068),  // metallic knuckle guard
+  );
+  // 4 individual raised knuckle pods
+  for (let i = 0; i < 4; i++) {
+    const kx = (i - 1.5) * 0.0135 * sign;
+    hand.add(box(0.011, 0.008, 0.014, matSteelDark, kx, 0.025, -0.070));
+  }
+
+  // 4 Articulated Fingers (proximal + distal phalanx curled around grip)
+  const curl = opts.fingerCurl ?? 1.15;
+  const fingerLengths = [0.034, 0.037, 0.034, 0.028];
+  for (let i = 0; i < 4; i++) {
+    const fx = (i - 1.5) * 0.014 * -sign; // i=0 is index finger (inner side)
+    const fLen = fingerLengths[i];
+    const isTrigger = i === 0 && opts.triggerExtended;
+
+    const fPivot = new THREE.Group();
+    fPivot.position.set(fx, 0.006, -0.080);
+    fPivot.rotation.x = isTrigger ? 0.28 : curl * 0.72;
+    fPivot.rotation.y = isTrigger ? sign * 0.12 : 0;
+
+    const prox = box(0.0125, 0.0125, fLen, matGloveFabric, 0, 0, -fLen * 0.5);
+    const tipPivot = new THREE.Group();
+    tipPivot.position.set(0, 0, -fLen);
+    tipPivot.rotation.x = isTrigger ? 0.55 : curl * 0.95;
+    const dist = box(0.0115, 0.0115, fLen * 0.78, matGloveLeather, 0, 0, -fLen * 0.39);
+
+    tipPivot.add(dist);
+    fPivot.add(prox, tipPivot);
+    hand.add(fPivot);
+  }
+
+  // Articulated 2-segment Thumb
+  const thumb = new THREE.Group();
+  thumb.position.set(-sign * 0.030, 0.004, -0.038);
+  thumb.rotation.set(0.18, sign * 0.48, -sign * 0.25);
+  const tProx = box(0.014, 0.014, 0.032, matGloveFabric, 0, 0, -0.016);
+  const tDist = box(0.013, 0.013, 0.026, matGloveLeather, sign * 0.004, 0.002, -0.042);
+  tDist.rotation.y = -sign * 0.32;
+  thumb.add(tProx, tDist);
+  hand.add(thumb);
+
+  g.add(hand);
+  return { group: g, hand };
+}
+
+/** Two-handed rifle grip: right hand on pistol grip, left hand cradling forend. */
+function buildRifleArms(leftForend: [number, number, number], rightGrip: [number, number, number]) {
+  const g = new THREE.Group();
+  const r = buildDetailedHand({
+    side: 'right',
+    wristPos: [rightGrip[0] + 0.018, rightGrip[1] - 0.012, rightGrip[2] + 0.068],
+    shoulderPos: [0.22, -0.26, 0.44],
+    handRot: [0.25, 0.08, -0.45],
+    fingerCurl: 1.25,
+    triggerExtended: true,
+  });
+  const l = buildDetailedHand({
+    side: 'left',
+    wristPos: [leftForend[0] - 0.028, leftForend[1] - 0.024, leftForend[2] + 0.068],
+    shoulderPos: [-0.36, -0.26, 0.36],
+    handRot: [0.16, -0.36, 0.95], // palm rotated under forend to cradle handguard
+    fingerCurl: 1.15,
+  });
+  g.add(r.group, l.group);
+  return g;
+}
+
+/** Two-handed tactical Weaver pistol grip: both hands wrapped cleanly around grip. */
+function buildPistolArms(gripPos: [number, number, number]) {
+  const g = new THREE.Group();
+  const r = buildDetailedHand({
+    side: 'right',
+    wristPos: [gripPos[0] + 0.020, gripPos[1] - 0.006, gripPos[2] + 0.068],
+    shoulderPos: [0.24, -0.25, 0.42],
+    handRot: [0.22, 0.12, -0.52],
+    fingerCurl: 1.28,
+    triggerExtended: true,
+  });
+  const l = buildDetailedHand({
+    side: 'left',
+    wristPos: [gripPos[0] - 0.026, gripPos[1] - 0.012, gripPos[2] + 0.064],
+    shoulderPos: [-0.32, -0.26, 0.38],
+    handRot: [0.20, -0.22, 0.58],
+    fingerCurl: 1.22,
+  });
+  g.add(r.group, l.group);
+  return g;
+}
+
+/**
+ * CS2 M9 Tactical Bayonet (with Curved Bowie Clip Point, Mirror-Chrome Edge Bevel,
+ * Fuller Groove, 8 Sawback Spine Serrations, M9 Crossguard, Ribbed G10 Grip & Finger Ring).
+ */
+function buildCS2TacticalKnifeMesh(): THREE.Group {
+  const knife = new THREE.Group();
+
+  // 1. Extruded curved & clipped Bowie blade (sx = 0..0.215 along blade, sy = height)
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -0.0155);
+  shape.lineTo(0.125, -0.0165);
+  // Sweeping curved razor belly up to needle clip point
+  shape.quadraticCurveTo(0.182, -0.0145, 0.218, 0.0075);
+  // Concave Bowie clip-point swedge back to top sawback spine
+  shape.quadraticCurveTo(0.182, 0.0125, 0.148, 0.0175);
+  shape.lineTo(0, 0.0175);
+  shape.closePath();
+
+  const extrudeOpts: THREE.ExtrudeGeometryOptions = {
+    depth: 0.0040,
+    bevelEnabled: true,
+    bevelThickness: 0.0018,
+    bevelSize: 0.0030,
+    bevelSegments: 3,
+    curveSegments: 14,
+  };
+  const bladeGeo = new THREE.ExtrudeGeometry(shape, extrudeOpts);
+  bladeGeo.translate(0, 0, -0.0020); // center thickness around 0
+  // Material group 0 = flat brushed-titanium sides; group 1 = mirror-chrome beveled cutting edge!
+  const bladeMesh = new THREE.Mesh(bladeGeo, [matSteelBrushed, matChrome]);
+  bladeMesh.rotation.y = Math.PI / 2; // +sx maps to -Z (forward), +sy stays +Y (spine)
+  knife.add(bladeMesh);
+
+  // 2. Deep Recessed Fuller ("Blood Groove") + M9 Wire-Cutter Slot on both blade flats
+  knife.add(
+    box(0.0086, 0.0065, 0.105, matSteelDark, 0, 0.0055, -0.068),
+    box(0.0092, 0.0048, 0.020, matPolymer, 0, 0.0025, -0.148),
+    box(0.0095, 0.0075, 0.026, matGoldAccent, 0, 0.0025, -0.148), // brass/gold cutter lug accent
+  );
+
+  // 3. 8 Precision Sawback Spine Serrations
+  for (let i = 0; i < 8; i++) {
+    const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.0036, 0.0075, 4), matChrome);
+    tooth.position.set(0, 0.021, -0.024 - i * 0.0135);
+    tooth.rotation.x = -0.25;
+    tooth.rotation.y = Math.PI / 4;
+    knife.add(tooth);
+  }
+
+  // 4. Heavy Forged M9 Crossguard + Upper Barrel Ring
+  knife.add(box(0.018, 0.066, 0.012, matSteelDark, 0, 0.004, 0.004));
+  const muzzleRing = new THREE.Mesh(new THREE.TorusGeometry(0.0105, 0.0030, 10, 20), matSteelDark);
+  muzzleRing.position.set(0, 0.032, 0.004);
+  knife.add(muzzleRing);
+
+  // 5. Textured Ribbed Cylindrical G10 Tactical Grip
+  const gripCore = cyl(0.0148, 0.0138, 0.108, matOlivePolymer, 0, 0, 0.064);
+  gripCore.scale.set(0.84, 1.0, 1.08); // ergonomic oval cross-section
+  knife.add(gripCore);
+  for (let i = 0; i < 6; i++) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(0.0145, 0.0016, 8, 18), matPolymer);
+    rib.position.set(0, 0, 0.024 + i * 0.016);
+    rib.scale.set(0.86, 1.08, 1);
+    knife.add(rib);
+  }
+
+  // 6. Pommel Cap + CS2 Tactical Finger Ring (for 360° draw & inspect spins!)
+  knife.add(cyl(0.0155, 0.0150, 0.014, matSteelDark, 0, 0, 0.122));
+  const fingerRing = new THREE.Mesh(new THREE.TorusGeometry(0.0165, 0.0038, 12, 24), matGoldAccent);
+  fingerRing.position.set(0, -0.002, 0.142);
+  fingerRing.rotation.y = Math.PI / 2;
+  knife.add(fingerRing);
+
+  return knife;
+}
+
+/** Layered additive star-cross + forward blast cone muzzle flash. */
+function makeMuzzleFlash(): THREE.Group {
+  const grp = new THREE.Group();
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xfff5c0,
+    transparent: true,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const outerMat = new THREE.MeshBasicMaterial({
+    color: 0xff8c24,
+    transparent: true,
+    opacity: 0.82,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  for (let i = 0; i < 3; i++) {
+    const fin = new THREE.Mesh(new THREE.PlaneGeometry(0.19, 0.055), outerMat);
+    fin.rotation.z = (i * Math.PI) / 3;
+    grp.add(fin);
+  }
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.18, 8), coreMat);
+  cone.rotation.x = -Math.PI / 2;
+  cone.position.z = -0.07;
+  grp.add(cone);
+
+  grp.visible = false;
+  return grp;
+}
+
+const DEFAULT_SOCKETS: Record<WeaponId, { muzzle: [number, number, number]; eject: [number, number, number] }> = {
+  ak47:   { muzzle: [0, 0.018, -0.55], eject: [0.035, 0.035, -0.02] },
+  m4a1s:  { muzzle: [0, 0.018, -0.57], eject: [0.032, 0.030, -0.01] },
+  awp:    { muzzle: [0, 0.024, -0.72], eject: [0.038, 0.035, 0.02] },
+  deagle: { muzzle: [0, 0.034, -0.18], eject: [0.025, 0.042, -0.02] },
+  usps:   { muzzle: [0, 0.028, -0.31], eject: [0.022, 0.035, -0.02] },
+  knife:  { muzzle: [0, 0.040, -0.22], eject: [0, 0, 0] },
+  frag:   { muzzle: [0, 0, -0.12],     eject: [0, 0, 0] },
+  flash:  { muzzle: [0, 0, -0.12],     eject: [0, 0, 0] },
+};
+
+/**
+ * Builds the first-person weapon rig:
+ * 1) Automatically uses `/public/models/<id>_fp.glb` (+ AnimationMixer & sockets) if present.
+ * 2) Otherwise builds a high-detail PBR procedural multi-part weapon + sculpted gloved hands rig.
+ */
+export function buildWeaponRig(id: WeaponId): WeaponRig {
+  ensureMaterials();
+
+  const gltf = AssetLoader.getCached(WEAPON_FP_MODEL_KEY[id]);
+  if (gltf) {
+    const root = new THREE.Group();
+    const anim = AssetLoader.createAnimatedFromGLTF<ViewmodelClipName>(gltf, {
+      castShadow: false,
+      receiveShadow: false,
+      envIntensity: 1.55,
+    });
+    root.add(anim.root);
+
+    const defSock = DEFAULT_SOCKETS[id];
+    const muzzle = AssetLoader.findNode(anim.root, 'muzzle', 'barrel_tip') ?? new THREE.Object3D();
+    if (!muzzle.parent) {
+      muzzle.position.set(...defSock.muzzle);
+      root.add(muzzle);
+    }
+    const ejectPort = AssetLoader.findNode(anim.root, 'eject', 'shell_eject') ?? new THREE.Object3D();
+    if (!ejectPort.parent) {
+      ejectPort.position.set(...defSock.eject);
+      root.add(ejectPort);
+    }
+
+    const flashMesh = makeMuzzleFlash();
+    muzzle.add(flashMesh);
+    anim.play('Idle');
+    return { root, muzzle, ejectPort, flashMesh, anim };
+  }
+
+  const root = new THREE.Group();
+  const muzzle = new THREE.Object3D();
+  const ejectPort = new THREE.Object3D();
+  const flashMesh = makeMuzzleFlash();
+  let magMesh: THREE.Object3D | undefined;
+  let slideMesh: THREE.Object3D | undefined;
+  let boltMesh: THREE.Object3D | undefined;
+  let knifePivot: THREE.Object3D | undefined;
+
+  if (id === 'ak47') {
+    const bolt = box(0.016, 0.018, 0.075, matChrome, 0.024, 0.032, -0.02);
+    boltMesh = bolt;
+    root.add(
+      box(0.048, 0.066, 0.28, matSteelDark, 0, 0.01, 0),
+      box(0.044, 0.024, 0.245, matSteelBrushed, 0, 0.048, 0.01),
+      bolt,
+      box(0.022, 0.008, 0.018, matChrome, 0.038, 0.032, -0.04),
+      box(0.042, 0.058, 0.205, matWalnut, 0, -0.006, 0.23),
+      box(0.044, 0.060, 0.014, matSteelDark, 0, -0.006, 0.335),
+      box(0.049, 0.046, 0.195, matWalnut, 0, 0.005, -0.22),
+      box(0.044, 0.022, 0.165, matWalnut, 0, 0.040, -0.21),
+      cyl(0.011, 0.012, 0.36, matSteelDark, 0, 0.018, -0.37),
+      cyl(0.014, 0.014, 0.038, matSteelBrushed, 0, 0.018, -0.54),
+      cyl(0.009, 0.009, 0.22, matSteelBrushed, 0, 0.044, -0.24),
+      box(0.010, 0.038, 0.018, matSteelDark, 0, 0.044, -0.49),
+      box(0.018, 0.014, 0.035, matSteelBrushed, 0, 0.063, -0.10),
+      box(0.006, 0.024, 0.048, matSteelDark, 0, -0.036, 0.032), // trigger guard
+      box(0.028, 0.088, 0.042, matWalnut, 0, -0.065, 0.085),
+    );
+    const mag = new THREE.Group();
+    const m1 = box(0.032, 0.105, 0.056, matWalnut, 0, -0.072, -0.055);
+    m1.rotation.x = 0.18;
+    const m2 = box(0.030, 0.095, 0.053, matWalnut, 0, -0.148, -0.084);
+    m2.rotation.x = 0.42;
+    mag.add(m1, m2);
+    root.add(mag);
+    magMesh = mag;
+
+    muzzle.position.set(...DEFAULT_SOCKETS.ak47.muzzle);
+    ejectPort.position.set(...DEFAULT_SOCKETS.ak47.eject);
+    root.add(buildRifleArms([-0.01, -0.015, -0.22], [0.005, -0.058, 0.085]));
+  } else if (id === 'm4a1s') {
+    root.add(
+      box(0.046, 0.066, 0.27, matSteelDark, 0, 0.01, 0),
+      box(0.036, 0.012, 0.37, matSteelBrushed, 0, 0.048, -0.09),
+      box(0.036, 0.036, 0.078, matPolymer, 0, 0.070, 0.02),
+      box(0.026, 0.022, 0.010, matLensGlass, 0, 0.070, -0.018),
+      box(0.047, 0.048, 0.195, matPolymer, 0, 0.012, -0.22),
+      cyl(0.020, 0.020, 0.23, matSteelDark, 0, 0.018, -0.44),
+      cyl(0.021, 0.021, 0.025, matSteelBrushed, 0, 0.018, -0.34),
+      box(0.038, 0.074, 0.185, matPolymer, 0, 0.0, 0.22),
+      cyl(0.015, 0.015, 0.12, matSteelBrushed, 0, 0.022, 0.16),
+      box(0.006, 0.022, 0.046, matSteelDark, 0, -0.034, 0.028),
+      box(0.028, 0.086, 0.042, matPolymer, 0, -0.065, 0.08),
+    );
+    for (let i = 0; i < 8; i++) {
+      root.add(box(0.038, 0.005, 0.012, matSteelDark, 0, 0.055, -0.08 - i * 0.025));
+    }
+    const mag = box(0.030, 0.138, 0.052, matSteelBrushed, 0, -0.086, -0.055);
+    mag.rotation.x = 0.1;
+    root.add(mag);
+    magMesh = mag;
+
+    muzzle.position.set(...DEFAULT_SOCKETS.m4a1s.muzzle);
+    ejectPort.position.set(...DEFAULT_SOCKETS.m4a1s.eject);
+    root.add(buildRifleArms([-0.01, -0.014, -0.22], [0.005, -0.058, 0.080]));
+  } else if (id === 'awp') {
+    const bolt = cyl(0.008, 0.008, 0.05, matChrome, 0.044, 0.022, 0.055, 0);
+    boltMesh = bolt;
+    root.add(
+      box(0.052, 0.072, 0.34, matOlivePolymer, 0, 0.005, 0.02),
+      box(0.048, 0.082, 0.225, matOlivePolymer, 0, -0.005, 0.26),
+      box(0.050, 0.084, 0.018, matPolymer, 0, -0.005, 0.375),
+      box(0.046, 0.048, 0.225, matOlivePolymer, 0, 0.008, -0.23),
+      cyl(0.014, 0.017, 0.45, matSteelBrushed, 0, 0.024, -0.45),
+      box(0.034, 0.030, 0.058, matSteelDark, 0, 0.024, -0.69),
+      cyl(0.006, 0.006, 0.16, matSteelDark, -0.022, -0.018, -0.36),
+      cyl(0.006, 0.006, 0.16, matSteelDark, 0.022, -0.018, -0.36),
+      box(0.024, 0.034, 0.022, matSteelDark, 0, 0.055, -0.08),
+      box(0.024, 0.034, 0.022, matSteelDark, 0, 0.055, 0.05),
+      cyl(0.022, 0.022, 0.24, matSteelDark, 0, 0.082, -0.02),
+      cyl(0.012, 0.012, 0.022, matSteelBrushed, 0, 0.106, -0.01, 0),
+      cyl(0.031, 0.022, 0.072, matSteelDark, 0, 0.082, -0.16),
+      cyl(0.028, 0.028, 0.006, matLensGlass, 0, 0.082, -0.195),
+      cyl(0.026, 0.022, 0.052, matSteelDark, 0, 0.082, 0.11),
+      cyl(0.023, 0.023, 0.006, matLensGlass, 0, 0.082, 0.136),
+      bolt,
+    );
+    const mag = box(0.034, 0.082, 0.066, matSteelDark, 0, -0.056, -0.04);
+    root.add(mag);
+    magMesh = mag;
+
+    muzzle.position.set(...DEFAULT_SOCKETS.awp.muzzle);
+    ejectPort.position.set(...DEFAULT_SOCKETS.awp.eject);
+    root.add(buildRifleArms([-0.01, -0.016, -0.24], [0.005, -0.050, 0.105]));
+  } else if (id === 'deagle') {
+    const slide = new THREE.Group();
+    slide.position.set(0, 0.034, -0.04);
+    slide.add(
+      box(0.039, 0.044, 0.225, matChrome, 0, 0, 0),
+      box(0.026, 0.010, 0.13, matSteelDark, 0, 0.023, -0.03),
+      box(0.010, 0.011, 0.014, matGoldAccent, 0, 0.028, -0.095),
+      box(0.024, 0.011, 0.014, matSteelDark, 0, 0.027, 0.095),
+    );
+    const frame = box(0.034, 0.028, 0.205, matSteelDark, 0, 0.002, -0.03);
+    const tGuard = box(0.008, 0.024, 0.048, matSteelDark, 0, -0.022, -0.012);
+    const grip = box(0.033, 0.108, 0.053, matPolymer, 0, -0.053, 0.045);
+    grip.rotation.x = 0.22;
+    root.add(slide, frame, tGuard, grip);
+    slideMesh = slide;
+    magMesh = grip;
+
+    muzzle.position.set(...DEFAULT_SOCKETS.deagle.muzzle);
+    ejectPort.position.set(...DEFAULT_SOCKETS.deagle.eject);
+    root.add(buildPistolArms([0, -0.052, 0.045]));
+  } else if (id === 'usps') {
+    const slide = new THREE.Group();
+    slide.position.set(0, 0.030, -0.03);
+    slide.add(
+      box(0.033, 0.036, 0.19, matSteelBrushed, 0, 0, 0),
+      box(0.008, 0.009, 0.012, matGoldAccent, 0, 0.022, -0.082),
+      box(0.020, 0.009, 0.012, matSteelDark, 0, 0.022, 0.082),
+    );
+    const frame = box(0.030, 0.024, 0.18, matPolymer, 0, 0.002, -0.025);
+    const tGuard = box(0.007, 0.022, 0.044, matPolymer, 0, -0.020, -0.010);
+    const supp = cyl(0.0165, 0.0165, 0.175, matSteelDark, 0, 0.028, -0.21);
+    const grip = box(0.028, 0.096, 0.046, matPolymer, 0, -0.048, 0.04);
+    grip.rotation.x = 0.20;
+    root.add(slide, frame, tGuard, supp, grip);
+    slideMesh = slide;
+    magMesh = grip;
+
+    muzzle.position.set(...DEFAULT_SOCKETS.usps.muzzle);
+    ejectPort.position.set(...DEFAULT_SOCKETS.usps.eject);
+    root.add(buildPistolArms([0, -0.048, 0.042]));
+  } else if (id === 'knife') {
+    // CS2 M9 Tactical Bayonet held naturally in the right gloved hand + off-hand guard
+    const rHand = buildDetailedHand({
+      side: 'right',
+      wristPos: [0.022, -0.042, 0.095],
+      shoulderPos: [0.24, -0.24, 0.42],
+      handRot: [0.42, 0.10, -0.28],
+      fingerCurl: 1.38,
+    });
+    const lHand = buildDetailedHand({
+      side: 'left',
+      wristPos: [-0.21, -0.095, 0.02],
+      shoulderPos: [-0.38, -0.28, 0.36],
+      handRot: [0.35, -0.45, 0.32],
+      fingerCurl: 0.72, // poised open tactical parry hand
+    });
+
+    // Spin pivot placed right inside the curled right palm so fingers wrap the ribbed G10 grip
+    const pivot = new THREE.Group();
+    pivot.position.set(0.004, -0.022, 0.032);
+
+    const knifePose = new THREE.Group();
+    // Angled ~34° upward & slightly tilted so blade flat, fuller, serrations & edge gleam in 3/4 view
+    knifePose.rotation.set(0.56, -0.14, 0.14);
+    const knifeMesh = buildCS2TacticalKnifeMesh();
+    // Seat ribbed handle (z = +0.01..+0.12) directly inside the curled fingers, gold ring below fist
+    knifeMesh.position.set(-0.006, 0.004, -0.062);
+    knifePose.add(knifeMesh);
+    pivot.add(knifePose);
+
+    root.add(rHand.group, lHand.group, pivot);
+    knifePivot = pivot;
+    muzzle.position.set(...DEFAULT_SOCKETS.knife.muzzle);
+    ejectPort.position.set(0, 0, 0);
+  } else {
+    const isFrag = id === 'frag';
+    const body = cyl(0.038, 0.036, 0.102, isFrag ? matOlivePolymer : matChrome, 0, 0.01, -0.03, 0);
+    const band = cyl(0.040, 0.040, 0.022, isFrag ? matGoldAccent : matLensGlass, 0, 0.02, -0.03, 0);
+    const cap = cyl(0.018, 0.022, 0.028, matSteelDark, 0, 0.072, -0.03, 0);
+    const spoon = box(0.012, 0.082, 0.014, matSteelBrushed, 0.038, 0.03, -0.03);
+    const pin = new THREE.Mesh(new THREE.TorusGeometry(0.015, 0.003, 8, 16), matGoldAccent);
+    pin.position.set(-0.025, 0.075, -0.03);
+    root.add(body, band, cap, spoon, pin);
+
+    const rHand = buildDetailedHand({
+      side: 'right',
+      wristPos: [0.022, -0.038, 0.055],
+      shoulderPos: [0.24, -0.25, 0.42],
+      handRot: [0.25, 0.15, -0.45],
+      fingerCurl: 1.15,
+    });
+    const lHand = buildDetailedHand({
+      side: 'left',
+      wristPos: [-0.095, -0.045, 0.025],
+      shoulderPos: [-0.34, -0.26, 0.36],
+      handRot: [0.28, -0.42, 0.35],
+      fingerCurl: 0.95, // ready to pull the pin!
+    });
+    root.add(rHand.group, lHand.group);
+    muzzle.position.set(...DEFAULT_SOCKETS[id].muzzle);
+    ejectPort.position.set(0, 0, 0);
+  }
+
+  flashMesh.position.copy(muzzle.position);
+  root.add(muzzle, ejectPort, flashMesh);
+
+  return { root, muzzle, ejectPort, magMesh, slideMesh, boltMesh, knifePivot, flashMesh };
+}

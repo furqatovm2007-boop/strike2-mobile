@@ -1,0 +1,207 @@
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { WeaponId } from '../weapons/WeaponDefs';
+
+export type CharacterClipName = 'Idle' | 'Walk' | 'Run' | 'Shoot' | 'Death';
+export type ViewmodelClipName = 'Idle' | 'Shoot' | 'Reload' | 'Inspect' | 'Draw';
+
+export const MODEL_FILES = {
+  soldier_ct: 'soldier_ct.glb',
+  soldier_t: 'soldier_t.glb',
+  ak47_fp: 'ak47_fp.glb',
+  m4a1s_fp: 'm4a1s_fp.glb',
+  awp_fp: 'awp_fp.glb',
+  deagle_fp: 'deagle_fp.glb',
+  usps_fp: 'usps_fp.glb',
+  knife_fp: 'knife_fp.glb',
+  frag_fp: 'frag_fp.glb',
+  flash_fp: 'flash_fp.glb',
+} as const;
+
+export type ModelKey = keyof typeof MODEL_FILES;
+
+export const WEAPON_FP_MODEL_KEY: Record<WeaponId, ModelKey> = {
+  ak47: 'ak47_fp',
+  m4a1s: 'm4a1s_fp',
+  awp: 'awp_fp',
+  deagle: 'deagle_fp',
+  usps: 'usps_fp',
+  knife: 'knife_fp',
+  frag: 'frag_fp',
+  flash: 'flash_fp',
+};
+
+export interface AnimatedInstance<Clip extends string = string> {
+  root: THREE.Object3D;
+  mixer: THREE.AnimationMixer | null;
+  isExternalGLB: boolean;
+  activeClip: Clip | null;
+  play: (clip: Clip, opts?: { loopOnce?: boolean; fade?: number; timeScale?: number }) => boolean;
+  update: (dt: number) => void;
+}
+
+const GLB_MAGIC = 0x46546c67; // ASCII "glTF" little-endian
+
+/**
+ * Modular GLB Asset Loader with Draco mesh decompression & AnimationMixer controller.
+ * Automatically loads `.glb` assets from `/public/models/<name>.glb` when present,
+ * verifies binary glTF magic bytes (preventing Vite SPA HTML fallback errors),
+ * and degrades gracefully to high-detail procedural PBR rigs when absent.
+ */
+class AssetLoaderImpl {
+  private gltfLoader: GLTFLoader;
+  private dracoLoader: DRACOLoader;
+  private cache = new Map<string, Promise<GLTF | null>>();
+  private resolved = new Map<string, GLTF | null>();
+
+  constructor() {
+    this.dracoLoader = new DRACOLoader();
+    this.dracoLoader.setDecoderPath('./draco/');
+    this.gltfLoader = new GLTFLoader();
+    this.gltfLoader.setDRACOLoader(this.dracoLoader);
+  }
+
+  /**
+   * Attempts to fetch and parse `/models/<filename>`.
+   * Returns `null` cleanly (and caches the miss) if the `.glb` has not been dropped in yet.
+   */
+  loadGLB(filename: string): Promise<GLTF | null> {
+    const existing = this.cache.get(filename);
+    if (existing) return existing;
+
+    const url = `./models/${filename}`;
+    const task = (async (): Promise<GLTF | null> => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) {
+          this.resolved.set(filename, null);
+          return null;
+        }
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('text/html')) {
+          // Vite dev/preview SPA fallback when file does not exist in /public/models/
+          this.resolved.set(filename, null);
+          return null;
+        }
+        const buf = await res.arrayBuffer();
+        if (buf.byteLength < 12 || new DataView(buf).getUint32(0, true) !== GLB_MAGIC) {
+          this.resolved.set(filename, null);
+          return null;
+        }
+        const gltf = await this.gltfLoader.parseAsync(buf, './models/');
+        this.preparePBRScene(gltf.scene);
+        this.resolved.set(filename, gltf);
+        return gltf;
+      } catch {
+        this.resolved.set(filename, null);
+        return null;
+      }
+    })();
+
+    this.cache.set(filename, task);
+    return task;
+  }
+
+  /** Pre-probes a batch of known `.glb` filenames in parallel (with optional progress callback). */
+  async preloadAll(onProgress?: (loaded: number, total: number, filename: string) => void) {
+    const files = Object.values(MODEL_FILES);
+    let done = 0;
+    await Promise.all(
+      files.map(async f => {
+        await this.loadGLB(f);
+        done++;
+        onProgress?.(done, files.length, f);
+      }),
+    );
+  }
+
+  /** Returns a cached GLTF synchronously if already preloaded (or `null` if missing). */
+  getCached(key: ModelKey): GLTF | null {
+    return this.resolved.get(MODEL_FILES[key]) ?? null;
+  }
+
+  /** Clones a loaded GLTF (preserving skinned meshes) and wires an AnimationMixer + crossfade controller. */
+  createAnimatedFromGLTF<Clip extends string>(
+    gltf: GLTF,
+    opts: { castShadow?: boolean; receiveShadow?: boolean; envIntensity?: number } = {},
+  ): AnimatedInstance<Clip> {
+    const root = SkeletonUtils.clone(gltf.scene);
+    this.preparePBRScene(root, opts.castShadow ?? true, opts.receiveShadow ?? true, opts.envIntensity ?? 1.15);
+
+    const mixer = gltf.animations.length > 0 ? new THREE.AnimationMixer(root) : null;
+    const actions = new Map<string, THREE.AnimationAction>();
+    if (mixer) {
+      for (const clip of gltf.animations) {
+        actions.set(clip.name.toLowerCase(), mixer.clipAction(clip));
+      }
+    }
+
+    let currentAction: THREE.AnimationAction | null = null;
+    const instance: AnimatedInstance<Clip> = {
+      root,
+      mixer,
+      isExternalGLB: true,
+      activeClip: null,
+      play(clip, playOpts = {}) {
+        if (!mixer) return false;
+        const target = actions.get(clip.toLowerCase());
+        if (!target) return false;
+        if (currentAction === target && !playOpts.loopOnce) return true;
+
+        const fade = playOpts.fade ?? 0.14;
+        target.reset();
+        target.timeScale = playOpts.timeScale ?? 1;
+        if (playOpts.loopOnce) {
+          target.setLoop(THREE.LoopOnce, 1);
+          target.clampWhenFinished = true;
+        } else {
+          target.setLoop(THREE.LoopRepeat, Infinity);
+          target.clampWhenFinished = false;
+        }
+        target.play();
+        if (currentAction && currentAction !== target) {
+          currentAction.crossFadeTo(target, fade, false);
+        }
+        currentAction = target;
+        instance.activeClip = clip;
+        return true;
+      },
+      update(dt) {
+        mixer?.update(dt);
+      },
+    };
+    return instance;
+  }
+
+  /** Finds a child bone/empty node by case-insensitive name (e.g. `Muzzle`, `Eject`, `Head`). */
+  findNode(root: THREE.Object3D, ...names: string[]): THREE.Object3D | null {
+    const targets = names.map(n => n.toLowerCase());
+    let found: THREE.Object3D | null = null;
+    root.traverse(obj => {
+      if (found) return;
+      const nm = obj.name.toLowerCase();
+      if (targets.some(t => nm === t || nm.includes(t))) found = obj;
+    });
+    return found;
+  }
+
+  private preparePBRScene(root: THREE.Object3D, castShadow = true, receiveShadow = true, envIntensity = 1.15) {
+    root.traverse(obj => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = receiveShadow;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (std && 'envMapIntensity' in std) {
+          std.envMapIntensity = envIntensity;
+        }
+      }
+    });
+  }
+}
+
+export const AssetLoader = new AssetLoaderImpl();

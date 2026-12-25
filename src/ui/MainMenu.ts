@@ -1,0 +1,150 @@
+import { AudioEngine } from '../audio/AudioEngine';
+import { drawMapPreview, type GameModeId, type MapId } from '../maps/MapBuilder';
+import { GAME_MODES, MAP_METAS } from '../maps/MapManager';
+
+/**
+ * CS2 Mobile Play Menu Overlay:
+ * - Floats over the live orbiting 3D map backdrop
+ * - Left column: Mode selector (Bomb Defusal 5v5, Team Deathmatch, Gun Game, Practice vs Bots)
+ * - Right column: Map selector with crisp top-down mini-map layout preview canvases
+ * - Clicking a map immediately swaps the live 3D background scene
+ * - Compact landscape layout tailored for 844×390 phones with zero clipping/scrolling
+ */
+export class MainMenu {
+  readonly root: HTMLDivElement;
+  private selectedMode: GameModeId = 'defusal';
+  private selectedMap: MapId = 'dustline';
+  private summaryEl: HTMLDivElement;
+
+  onPreviewMap: ((mapId: MapId) => void) | null = null;
+  onStartMatch: ((modeId: GameModeId, mapId: MapId) => void) | null = null;
+  onOpenSettings: (() => void) | null = null;
+
+  constructor(parent: HTMLElement) {
+    this.root = document.createElement('div');
+    this.root.className = 'main-menu';
+
+    const modeHtml = GAME_MODES.map(m => `
+      <button class="mm-mode-card ${m.id === this.selectedMode ? 'active' : ''}" data-mode="${m.id}">
+        <div class="mm-mode-top">
+          <span class="mm-mode-name">${m.name}</span>
+          <span class="mm-badge">${m.badge}</span>
+        </div>
+        <div class="mm-mode-desc">${m.desc}</div>
+      </button>
+    `).join('');
+
+    const mapHtml = MAP_METAS.map(mp => `
+      <button class="mm-map-card ${mp.id === this.selectedMap ? 'active' : ''}" data-map="${mp.id}">
+        <div class="mm-preview-wrap">
+          <canvas class="mm-preview-canvas" width="200" height="148" data-preview="${mp.id}"></canvas>
+          <span class="mm-map-theme">${mp.theme}</span>
+        </div>
+        <div class="mm-map-info">
+          <div class="mm-map-name">${mp.name}</div>
+          <div class="mm-map-sub">${mp.subtitle}</div>
+        </div>
+      </button>
+    `).join('');
+
+    this.root.innerHTML = `
+      <div class="mm-shell">
+        <header class="mm-header">
+          <div class="mm-brand">
+            <span class="mm-logo">STRIKE <b>2</b></span>
+            <span class="mm-tag">TACTICAL MOBILE FPS</span>
+          </div>
+          <div class="mm-header-right">
+            <span class="mm-header-hint">SELECT MODE &amp; MAP</span>
+            <button type="button" class="mm-settings-btn" id="btn-lobby-settings">⚙ SETTINGS</button>
+          </div>
+        </header>
+
+        <div class="mm-body">
+          <section class="mm-col mm-col-modes">
+            <div class="mm-sec-title">GAME MODE</div>
+            <div class="mm-mode-list">${modeHtml}</div>
+          </section>
+
+          <section class="mm-col mm-col-maps">
+            <div class="mm-sec-title">TACTICAL MAP</div>
+            <div class="mm-map-grid">${mapHtml}</div>
+          </section>
+        </div>
+
+        <footer class="mm-footer">
+          <div class="mm-summary"></div>
+          <button class="mm-deploy-btn" type="button">DEPLOY</button>
+        </footer>
+      </div>
+    `;
+
+    parent.appendChild(this.root);
+    this.summaryEl = this.root.querySelector('.mm-summary')!;
+
+    this.root.querySelector('#btn-lobby-settings')?.addEventListener('click', () => {
+      AudioEngine.unlock();
+      AudioEngine.playUiClick();
+      this.onOpenSettings?.();
+    });
+
+    // Draw top-down tactical mini-map previews for every map card
+    for (const mp of MAP_METAS) {
+      const c = this.root.querySelector(`canvas[data-preview="${mp.id}"]`) as HTMLCanvasElement | null;
+      if (c) drawMapPreview(c, mp);
+    }
+
+    // Bind mode cards
+    this.root.querySelectorAll('.mm-mode-card').forEach(btn => {
+      btn.addEventListener('click', () => {
+        AudioEngine.unlock();
+        AudioEngine.playUiClick();
+        this.selectedMode = (btn as HTMLElement).dataset.mode as GameModeId;
+        this.syncSelection();
+      });
+    });
+
+    // Bind map cards (live-switches the 3D background preview immediately)
+    this.root.querySelectorAll('.mm-map-card').forEach(btn => {
+      btn.addEventListener('click', () => {
+        AudioEngine.unlock();
+        AudioEngine.playUiClick();
+        const nextMap = (btn as HTMLElement).dataset.map as MapId;
+        if (nextMap !== this.selectedMap) {
+          this.selectedMap = nextMap;
+          this.syncSelection();
+          this.onPreviewMap?.(nextMap);
+        }
+      });
+    });
+
+    // Deploy button
+    this.root.querySelector('.mm-deploy-btn')!.addEventListener('click', () => {
+      AudioEngine.unlock();
+      AudioEngine.playUiClick();
+      this.onStartMatch?.(this.selectedMode, this.selectedMap);
+    });
+
+    this.syncSelection();
+  }
+
+  private syncSelection() {
+    this.root.querySelectorAll('.mm-mode-card').forEach(btn => {
+      btn.classList.toggle('active', (btn as HTMLElement).dataset.mode === this.selectedMode);
+    });
+    this.root.querySelectorAll('.mm-map-card').forEach(btn => {
+      btn.classList.toggle('active', (btn as HTMLElement).dataset.map === this.selectedMap);
+    });
+    const mode = GAME_MODES.find(m => m.id === this.selectedMode)!;
+    const map = MAP_METAS.find(m => m.id === this.selectedMap)!;
+    this.summaryEl.innerHTML = `<span class="mm-sum-lbl">READY:</span> <strong>${mode.name}</strong> <span class="mm-sum-dot">·</span> <strong>${map.name}</strong>`;
+  }
+
+  show() {
+    this.root.classList.remove('hidden');
+  }
+
+  hide() {
+    this.root.classList.add('hidden');
+  }
+}
