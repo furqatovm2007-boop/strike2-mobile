@@ -47,6 +47,8 @@ export interface MatchDeps {
   /** Player feet position. */
   playerPos(): THREE.Vector3;
   playerAlive(): boolean;
+  /** Zombie mode: the player has been bitten and hunts humans now. */
+  playerZombie: () => boolean;
   playerHp(): number;
   /** Horizontal speed in m/s (planting/defusing needs you to stand still). */
   playerSpeed(): number;
@@ -749,10 +751,11 @@ export class Match {
         AudioEngine.playRadio('round_start');
       }
     }
-    const alive = this.d.playerAlive();
-    const humans = bots.filter(t => !t.zombie).length + (alive ? 1 : 0);
-    this.score = { ct: humans, t: bots.filter(t => t.zombie).length };
-    if (!alive && this.infectT <= 0) { this.end('t'); return; }
+    // A bitten player gets up as a zombie and hunts too; the match goes on until nobody is left to bite
+    const turned = this.d.playerZombie(), alive = this.d.playerAlive() && !turned;
+    const humans = bots.filter(t => !t.zombie && t.downTimer <= 0).length + (alive ? 1 : 0);
+    this.score = { ct: humans, t: bots.filter(t => t.zombie).length + (turned ? 1 : 0) };
+    if (humans === 0 && this.infectT <= 0) { this.end('t'); return; }
     if (this.matchLeft <= 0) { this.end('ct'); return; }
     // Zombies hunt the closest human; plan a path round the walls every so often
     this.repathT -= dt;

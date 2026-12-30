@@ -510,6 +510,11 @@ export class MapManager {
     t.spawnYaw = sp.yaw;
   }
 
+  /** The player changed sides: the floating names no longer mark friends. */
+  hideNameTags() {
+    for (const t of this.targets) for (const o of t.group.children) if ((o as THREE.Sprite).isSprite) o.visible = false;
+  }
+
   /** Zombie AI: run at the nearest human (straight when in sight, else along the planned path) and bite. */
   private updateZombie(t: BotTarget, dt: number, time: number, playerPos?: THREE.Vector3) {
     const s = t.soldier, Z = ZOMBIE[this.difficulty];
@@ -681,7 +686,7 @@ export class MapManager {
       }
 
       if (t.zombie) {
-        if (menuMode) { s.velocity.set(0, 0, 0); s.update(dt, time); } else this.updateZombie(t, dt, time, playerPos);
+        if (menuMode) { s.velocity.set(0, 0, 0); s.update(dt, time); } else this.updateZombie(t, dt, time, this.playerTeam === 't' ? undefined : playerPos);
         continue;
       }
 

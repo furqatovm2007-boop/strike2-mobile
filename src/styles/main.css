@@ -1517,6 +1517,7 @@ html, body, #app {
 /* ---------- Online match overlay ---------- */
 .og-ui { position: absolute; inset: 0; pointer-events: none; z-index: 12; }
 .og-vignette { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(200, 0, 0, 0.75) 100%); }
+.life-ui.zombie::before { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(90, 200, 60, 0.05) 40%, rgba(40, 120, 20, 0.5) 100%); }
 .og-feed { position: absolute; top: 64px; right: 10px; display: flex; flex-direction: column; gap: 3px; align-items: flex-end; }
 .og-row { padding: 3px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.55); font-size: 12px; color: #e2e8f0; }
 .og-row.me { border: 1px solid #ef4444; }

@@ -1052,3 +1052,25 @@ function buildExtraGun(id: WeaponId): WeaponRig | null {
   if (hasSight) root.add(adsSight);
   return { root, muzzle, ejectPort, magMesh, slideMesh, boltMesh, flashMesh, adsSight: hasSight ? adsSight : undefined };
 }
+
+/** Swaps the knife for two bare zombie hands with claws, and back. */
+export function showClaws(rig: WeaponRig | undefined, on: boolean) {
+  if (!rig) return;
+  let claws = rig.root.getObjectByName('claws');
+  if (on && !claws) {
+    claws = new THREE.Group(); claws.name = 'claws';
+    const skin = new THREE.MeshStandardMaterial({ color: 0x6f9a52, roughness: 0.75 }), rag = new THREE.MeshStandardMaterial({ color: 0x4a4334, roughness: 1 }), nail = new THREE.MeshStandardMaterial({ color: 0x2a2418, roughness: 0.4 });
+    for (const side of ['right', 'left'] as const) {
+      const k = side === 'right' ? 1 : -1;
+      const h = buildDetailedHand({ side, wristPos: [k * 0.13 - 0.03, -0.075, k > 0 ? -0.02 : 0.03], shoulderPos: [k * 0.3, -0.32, 0.42], handRot: [0.55, k * 0.22, k * -0.2], fingerCurl: 0.5 }).group;
+      h.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.material = m.material === matSleeve || m.material === matSleeveCuff ? rag : skin; });
+      // A claw on the last joint of every finger
+      const tips: THREE.Mesh[] = [];
+      h.traverse(o => { const g = (o as THREE.Mesh).geometry as THREE.BoxGeometry | undefined, p = g?.parameters; if (p && Math.abs((p.width ?? 0) - 0.0115) < 1e-6) tips.push(o as THREE.Mesh); });
+      for (const t of tips) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.0055, 0.03, 7), nail), d = (t.geometry as THREE.BoxGeometry).parameters.depth; c.rotation.x = -Math.PI / 2 - 0.25; c.position.set(0, -0.002, -d / 2 - 0.011); t.add(c); }
+      claws.add(h);
+    }
+    rig.root.add(claws);
+  }
+  for (const o of rig.root.children) if (o !== rig.flashMesh && o !== rig.muzzle && o !== rig.ejectPort) o.visible = (o === claws) === on;
+}

@@ -16,7 +16,7 @@ import { TouchControls } from './controls/TouchControls';
 import { DesktopControls } from './controls/DesktopControls';
 import { AudioEngine } from './audio/AudioEngine';
 import { Pickups } from './game/Pickups';
-import { GAME_MODES, MapManager } from './maps/MapManager';
+import { GAME_MODES, MapManager, type BotTarget } from './maps/MapManager';
 import type { GameModeId, MapId } from './maps/MapBuilder';
 import { Hud, type RadarBlip } from './ui/Hud';
 import { mapThumb } from './ui/MapThumbs';
@@ -96,7 +96,8 @@ buyMenu.onBought = id => {
 buyMenu.onOpen = () => desktop.release();
 
 /** Offline player health (online matches keep their own in OnlineGame). */
-const life = { hp: 100, dead: false, respawnAt: 0 };
+const life = { hp: 100, dead: false, respawnAt: 0, zombie: false, bites: 0 };
+const ZOMBIE_HP = 200;
 const lifeUi = document.createElement('div');
 lifeUi.className = 'og-ui life-ui';
 lifeUi.innerHTML = '<div class="og-vignette"></div><div class="og-death hidden"></div>';
@@ -121,6 +122,7 @@ const match = new Match({
   uiRoot,
   playerPos: () => player.pos,
   playerAlive: () => (onlineGame.active ? !onlineGame.dead : !life.dead) && !inMenu,
+  playerZombie: () => life.zombie,
   playerSpeed: () => Math.hypot(player.vel.x, player.vel.z),
   playerHp: () => life.hp,
   damagePlayer: dmg => {
@@ -185,7 +187,7 @@ function showMatchEnd(winner: 'ct' | 't' | null, score: { ct: number; t: number 
   matchEnd.innerHTML = `
     <div class="me-card ${winner === null ? '' : won ? 'win' : 'loss'}">
       <div class="me-title">${title}</div>
-      <div class="me-sub">${zm ? (won ? 'YOU SURVIVED THE OUTBREAK' : 'THE ZOMBIES TOOK OVER') : winner === 'ct' ? 'COUNTER-TERRORISTS WIN' : winner === 't' ? 'TERRORISTS WIN' : 'TIME IS UP'}</div>
+      <div class="me-sub">${zm ? (life.zombie ? `${won ? 'NO HUMANS LEFT' : 'THE HUMANS HELD OUT'} · YOU INFECTED ${life.bites}` : won ? 'YOU SURVIVED THE OUTBREAK' : 'THE ZOMBIES TOOK OVER') : winner === 'ct' ? 'COUNTER-TERRORISTS WIN' : winner === 't' ? 'TERRORISTS WIN' : 'TIME IS UP'}</div>
       <div class="me-score"><span class="ct">${score.ct}</span><em>${unit}</em><span class="t">${score.t}</span></div>
       <div class="me-teams"><span>${zm ? 'HUMANS' : 'CT'}</span><span>${zm ? 'ZOMBIES' : 'T'}</span></div>
       <div class="me-btns">
@@ -211,7 +213,7 @@ const startPistol = (): WeaponId => activeMode === 'duel' ? 'deagle' : currentLo
 
 /** First gun: walk over it. Swapping the one you hold: the button, or E on a keyboard. */
 function updatePickups(dt: number) {
-  if (!pickups.active) return;
+  if (!pickups.active || life.zombie) return;
   pickups.update(dt, player.pos);
   const it = pickups.near && pickups.near.id !== eco.primary ? pickups.near : null;
   if (it && (!eco.primary || pickTap || input.usePressed)) {
@@ -431,6 +433,7 @@ function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
   player.spawn(spawn.x, spawn.y, spawn.z, spawn.yaw); mapMgr.makeRoom(player.pos);
   hud.resetScore();
 
+  setZombie(false);
   mapMgr.difficulty = Settings.data.difficulty ?? 'normal';
   life.hp = 100;
   life.dead = false;
@@ -480,24 +483,67 @@ function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
   else if (bots && modeId === 'zombie') match.start('zombie', 'ct', Math.min(5, Settings.data.matchMinutes ?? 5));
 }
 
+/** Zombie mode: the bitten player changes sides (claws, more health, faster, green sight). */
+function setZombie(on: boolean) {
+  if (!on) life.bites = 0;
+  life.zombie = on;
+  viewmodel.setZombie(on);
+  lifeUi.classList.toggle('zombie', on);
+  if (!on) return;
+  mapMgr.playerTeam = 't';
+  mapMgr.hideNameTags();
+  eco.armor = 0;
+  buyMenu.closed = true;
+  buyMenu.stop();
+  pickBtn.classList.add('hidden');
+}
+
+function riseAsZombie() {
+  player.pitch = 0;
+  life.hp = ZOMBIE_HP;
+  life.dead = false;
+  lifeDeath.classList.add('hidden');
+  engine.viewScene.visible = true;
+  viewmodel.setLoadout(['knife']);
+  viewmodel.equip('knife', true);
+  syncWeaponUi();
+}
+
+function infectBot(t: BotTarget) {
+  mapMgr.infect(t);
+  life.bites++;
+  AudioEngine.playHit(true);
+  hud.triggerHit(false);
+  hud.pushKill(online.name, 't', t.name ?? 'Bot', 'ct', 'knife', false, true);
+  hud.announce('☣ INFECTED', `${t.name ?? 'A human'} turned · ${life.bites}`, true);
+}
+
 function offlineDie(headshot: boolean, killerTeam: 'ct' | 't' = 't') {
   life.dead = true;
   life.hp = 0;
-  life.respawnAt = match.noRespawn ? Infinity : performance.now() + 3000;
+  const zm = activeMode === 'zombie';
+  life.respawnAt = match.noRespawn && !zm ? Infinity : performance.now() + 3000;
   engine.viewScene.visible = false;
   buyMenu.stop();
   match.onKill(mapMgr.playerTeam, killerTeam);
-  const zm = activeMode === 'zombie';
-  const sub = zm ? 'The zombies got you' : match.noRespawn ? 'Spectating teammates until the next round · tap to switch' : 'Respawning…';
-  lifeDeath.innerHTML = `<div class="og-death-t">${zm ? '☣ YOU WERE INFECTED' : `YOU WERE KILLED${headshot ? ' · HEADSHOT' : ''}`}</div><div class="og-death-s">${sub}</div>`;
+  const sub = zm ? 'You rise as a zombie…' : match.noRespawn ? 'Spectating teammates until the next round · tap to switch' : 'Respawning…';
+  lifeDeath.innerHTML = `<div class="og-death-t">${zm ? (life.zombie ? '☣ YOU WERE SHOT' : '☣ YOU WERE INFECTED') : `YOU WERE KILLED${headshot ? ' · HEADSHOT' : ''}`}</div><div class="og-death-s">${sub}</div>`;
   lifeDeath.classList.remove('hidden');
   AudioEngine.playHit(true);
 }
 
 function offlineRespawn() {
+  if (activeMode === 'zombie' && !life.zombie) {
+    // The first time, you get up right where you were bitten
+    setZombie(true);
+    riseAsZombie();
+    hud.announce('☣ YOU ARE A ZOMBIE', 'Hit humans with your claws to infect them', true);
+    return;
+  }
   const pts = spawnPoints();
   const s = pts[Math.floor(Math.random() * pts.length)];
   player.spawn(s.x, s.y, s.z, s.yaw); mapMgr.makeRoom(player.pos);
+  if (life.zombie) { riseAsZombie(); return; }
   life.hp = 100;
   life.dead = false;
   lifeDeath.classList.add('hidden');
@@ -530,7 +576,7 @@ mapMgr.onPlayerHit = (dmg, from, hs, team, shooter) => {
   AudioEngine.playHit(hs);
   hud.showDamageFrom(screenAngleTo(from));
   if (life.hp <= 0) {
-    hud.pushKill(shooter?.name ?? 'Enemy', team, online.name, mapMgr.playerTeam, botGun(team), hs, true);
+    hud.pushKill(shooter?.name ?? 'Enemy', team, online.name, mapMgr.playerTeam, shooter?.zombie ? 'knife' : botGun(team), hs, true);
     offlineDie(hs, team);
   }
 };
@@ -880,6 +926,20 @@ viewmodel.onMeleeHit = (id, heavy) => {
   const origin = engine.camera.position.clone();
   const dir = player.aimDirection();
   const reach = heavy ? 2.45 : 2.25;
+  if (life.zombie) {
+    // Claws are wide: the nearest human in front of you is infected
+    let best: BotTarget | null = null, bd = 2.3;
+    for (const t of mapMgr.targets) {
+      if (t.zombie || t.downTimer > 0) continue;
+      const to = new THREE.Vector3(t.group.position.x - player.pos.x, 0, t.group.position.z - player.pos.z), d = to.length();
+      if (d >= bd || Math.abs(t.group.position.y - player.pos.y) > 1.6 || (d > 0.7 && Math.abs(screenAngleTo(t.group.position)) > 0.7)) continue;
+      const wall = physics.raycast(origin, new THREE.Vector3(t.group.position.x, t.group.position.y + 1.2, t.group.position.z).sub(origin).normalize(), d);
+      if (wall && wall.distance < d - 0.4) continue;
+      bd = d; best = t;
+    }
+    if (best) infectBot(best);
+    return;
+  }
   const hit = mapMgr.raycastTargets(origin, dir, reach);
   if (hit) {
     const hs = hit.zone === 'head';
@@ -970,15 +1030,15 @@ engine.onUpdate((dt, time) => {
       mapMgr.update(dt, time, playerDead ? undefined : player.pos, false);
       if (life.dead && !paused) {
         const left = (life.respawnAt - performance.now()) / 1000;
-        const sub = lifeDeath.querySelector('.og-death-s');
+        const sub = lifeDeath.querySelector('.og-death-s'), rise = activeMode === 'zombie' ? 'You rise as a zombie in' : 'Respawning in';
         if (Number.isFinite(left)) {
-          if (sub) sub.textContent = `Respawning in ${Math.max(0, Math.ceil(left))}…`;
+          if (sub) sub.textContent = `${rise} ${Math.max(0, Math.ceil(left))}…`;
           if (left <= 0) offlineRespawn();
         }
       }
       // The round result banner takes over the screen; hide the death card under it
       lifeDeath.style.opacity = match.phase === 'post' ? '0' : '1';
-      const mates = playerDead && match.noRespawn ? match.spectateTargets() : [];
+      const mates = playerDead && match.noRespawn && match.mode !== 'zombie' ? match.spectateTargets() : [];
       if (mates.length && !paused) {
         // Spectator camera behind a living teammate
         if (input.jumpPressed || spectateNext) spectateIdx++;
@@ -1016,7 +1076,7 @@ engine.onUpdate((dt, time) => {
   }
 
   const def = viewmodel.def;
-  player.weaponSpeed = def.moveSpeed;
+  player.weaponSpeed = life.zombie ? 1.12 : def.moveSpeed;
   player.aiming = viewmodel.scoped;
 
   const targetZoom = viewmodel.scoped ? (def.scopeZoom ?? 1.25) : 1;

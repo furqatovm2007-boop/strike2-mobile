@@ -2,7 +2,7 @@ import { applySkin } from './Skins';
 import * as THREE from 'three';
 import { WEAPONS, weaponCategory, type WeaponDef, type WeaponId } from './WeaponDefs';
 import { AssetLoader, WEAPON_FP_MODEL_KEY } from '../engine/AssetLoader';
-import { buildWeaponRig, type WeaponRig } from './WeaponModels';
+import { buildWeaponRig, showClaws, type WeaponRig } from './WeaponModels';
 import { AudioEngine } from '../audio/AudioEngine';
 import { Settings } from '../engine/Settings';
 
@@ -180,6 +180,13 @@ export class ViewmodelController {
   get isReloading() { return this.reloadTimer > 0; }
   get spreadBloom() { return Math.min(0.055, this.burstIndex * 0.0055); }
 
+  /** Bitten player: the knife turns into bare green claws. */
+  setZombie(on: boolean) {
+    this.zombie = on;
+    showClaws(this.rigs.get('knife'), on);
+  }
+  private zombie = false;
+
   equip(id: WeaponId, silent = false) {
     if (!this.inventory.has(id)) return;
     if (this.currentRig) this.holder.remove(this.currentRig.root);
@@ -188,6 +195,7 @@ export class ViewmodelController {
       rig = buildWeaponRig(id);
       this.rigs.set(id, rig);
     }
+    if (id === 'knife') showClaws(rig, this.zombie);
     const key = WEAPON_FP_MODEL_KEY[id];
     this.waitingModel = !!key && !AssetLoader.isSettled(key);
     if (this.waitingModel) this.requestModel(id);
