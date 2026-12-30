@@ -20,6 +20,8 @@ export class TouchControls {
   private sizeSlider: HTMLInputElement;
   private opacitySlider: HTMLInputElement;
   private sizeValEl: HTMLSpanElement;
+  /** Layout editor: button whose own size the slider changes (null = all buttons). */
+  private selected: string | null = null;
   private opValEl: HTMLSpanElement;
 
   private joyId: number | null = null;
@@ -60,9 +62,10 @@ export class TouchControls {
       <button class="tbtn tbtn-inspect" data-act="inspect" data-drag-id="inspect" aria-label="Inspect Weapon">${ICONS.inspect}</button>
 
       <div class="touch-editor-bar">
-        <div class="te-title">DRAG BUTTONS TO REPOSITION</div>
-        <label class="te-ctrl">SIZE
-          <input type="range" class="te-size" min="70" max="140" step="5" value="100" />
+        <div class="te-title">DRAG TO MOVE · TAP A BUTTON TO RESIZE ONLY IT</div>
+        <button type="button" class="te-btn te-all">ALL</button>
+        <label class="te-ctrl"><span class="te-size-lbl">SIZE · ALL</span>
+          <input type="range" class="te-size" min="60" max="180" step="5" value="100" />
           <span class="te-size-val">100%</span>
         </label>
         <label class="te-ctrl">OPACITY
@@ -125,6 +128,7 @@ export class TouchControls {
   exitLayoutEditor() {
     if (!this.editing) return;
     this.editing = false;
+    this.selected = null;
     this.root.classList.remove('layout-editing');
     this.syncVisibility();
     const done = this.onEditorDone;
@@ -139,14 +143,19 @@ export class TouchControls {
     this.root.style.setProperty('--tbtn-scale', String(s.touchButtonScale));
     this.root.style.setProperty('--tbtn-opacity', String(s.touchButtonOpacity));
 
-    this.sizeSlider.value = String(Math.round(s.touchButtonScale * 100));
+    const size = this.selected ? (s.touchSizes[this.selected] ?? 1) : s.touchButtonScale;
+    this.sizeSlider.value = String(Math.round(size * 100));
     this.opacitySlider.value = String(Math.round(s.touchButtonOpacity * 100));
-    this.sizeValEl.textContent = `${Math.round(s.touchButtonScale * 100)}%`;
+    this.sizeValEl.textContent = `${Math.round(size * 100)}%`;
+    this.editorBar.querySelector('.te-size-lbl')!.textContent = `SIZE · ${this.selected ? this.selected.replace(/([A-Z])/g, ' $1').toUpperCase() : 'ALL'}`;
+    this.editorBar.querySelector('.te-all')!.classList.toggle('on', !this.selected);
     this.opValEl.textContent = `${Math.round(s.touchButtonOpacity * 100)}%`;
 
     // Apply or clear saved custom button positions
     this.root.querySelectorAll<HTMLElement>('[data-drag-id]').forEach(el => {
       const id = el.dataset.dragId!;
+      el.style.setProperty('--tbtn-own', String(s.touchSizes[id] ?? 1));
+      el.classList.toggle('te-selected', this.editing && id === this.selected);
       const saved = s.touchPositions[id];
       if (saved) {
         el.style.left = `${saved.x}%`;
@@ -178,14 +187,22 @@ export class TouchControls {
   private bindLayoutEditor() {
     // Size & Opacity live sliders
     this.sizeSlider.addEventListener('input', () => {
-      Settings.update({ touchButtonScale: Number(this.sizeSlider.value) / 100 });
+      const v = Number(this.sizeSlider.value) / 100;
+      if (this.selected) Settings.update({ touchSizes: { ...Settings.data.touchSizes, [this.selected]: v } });
+      else Settings.update({ touchButtonScale: v });
+    });
+    this.editorBar.querySelector('.te-all')!.addEventListener('click', () => {
+      AudioEngine.playUiClick();
+      this.selected = null;
+      this.syncLayout();
     });
     this.opacitySlider.addEventListener('input', () => {
       Settings.update({ touchButtonOpacity: Number(this.opacitySlider.value) / 100 });
     });
     this.editorBar.querySelector('.te-reset')!.addEventListener('click', () => {
       AudioEngine.playUiClick();
-      Settings.update({ touchButtonScale: 1.0, touchButtonOpacity: 0.88, touchPositions: {} });
+      this.selected = null;
+      Settings.update({ touchButtonScale: 1.0, touchButtonOpacity: 0.88, touchPositions: {}, touchSizes: {} });
     });
     this.editorBar.querySelector('.te-save')!.addEventListener('click', () => {
       AudioEngine.playUiClick();
@@ -204,6 +221,7 @@ export class TouchControls {
         e.stopPropagation();
         dragging = true;
         pointerId = e.pointerId;
+        if (this.selected !== id) { this.selected = id; this.syncLayout(); }
         el.classList.add('dragging');
         el.setPointerCapture?.(e.pointerId);
       });

@@ -126,11 +126,11 @@ export class SettingsMenu {
                 </div>
               </div>
 
-              <div class="sm-row"><span class="sm-lbl">BUTTON SIZE</span><div class="sm-slider-wrap"><input type="range" id="ctrl-scale" min="70" max="140" step="5"><span class="sm-val" id="ctrl-scale-v"></span></div></div>
+              <div class="sm-row"><span class="sm-lbl">ALL BUTTONS SIZE</span><div class="sm-slider-wrap"><input type="range" id="ctrl-scale" min="70" max="140" step="5"><span class="sm-val" id="ctrl-scale-v"></span></div></div>
               <div class="sm-row"><span class="sm-lbl">BUTTON OPACITY</span><div class="sm-slider-wrap"><input type="range" id="ctrl-op" min="30" max="100" step="5"><span class="sm-val" id="ctrl-op-v"></span></div></div>
 
               <div class="sm-row sm-span-2">
-                <button type="button" class="sm-accent-btn" id="btn-customize-touch">✋ CUSTOMIZE TOUCH LAYOUT (DRAG BUTTONS)</button>
+                <button type="button" class="sm-accent-btn" id="btn-customize-touch">✋ CUSTOMIZE BUTTONS (MOVE · SIZE OF EACH ONE)</button>
               </div>
             </div>
           </section>

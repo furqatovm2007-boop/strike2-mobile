@@ -25,7 +25,10 @@ npm start        # serve dist/ with server.js
 - **Weapon skins**: the **SKINS** tile on the home screen paints any gun with two colours, a pattern (camo, digital,
   stripes, tiger, carbon, splash) and a sticker. Skins are saved on the device, and friends online see the skin on your main gun.
 - **Twin Glocks**: a pistol in each hand (buy menu → PISTOLS, $500), firing left and right in turn.
-- 12 agents (6 CT, 6 T), picked with the arrows under the soldier on the home screen; friends see your agent online.
+- 12 agents (6 CT, 6 T). At the start of every bot match a **CHOOSE YOUR AGENT** screen (10 s) shows the agents of your side;
+  the arrows under the soldier on the home screen also change it. Your first-person sleeves take the agent's colour, and friends see your agent online.
+- **Touch layout editor** (Settings → Controls → CUSTOMIZE BUTTONS): drag to move; tap one button and the SIZE slider resizes only that button
+  (ALL resizes every button).
 - **Keyboard + mouse**: click to capture the mouse, WASD / arrows move, mouse aims, left click fires, right click scopes,
   Shift walks, Ctrl (hold) or C (toggle) crouches, Space jumps, R reloads, F inspects, E plants / defuses,
   1-3 weapons, 4 / 5 / G grenades, Q or wheel switch, B buy, Tab scoreboard (online), Esc pause.

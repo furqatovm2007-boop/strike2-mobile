@@ -47,6 +47,12 @@ let matSleeveCuff!: THREE.MeshStandardMaterial;
 let matSkin!: THREE.MeshStandardMaterial;
 let matWatchLume!: THREE.MeshStandardMaterial;
 
+/** First-person sleeves take the colour of the chosen agent's shirt. */
+export function setSleeveColor(hex: number) {
+  ensureMaterials();
+  matSleeve.color.setHex(hex);
+}
+
 function ensureMaterials() {
   if (matsInitialized) return;
   matsInitialized = true;

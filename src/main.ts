@@ -1,3 +1,5 @@
+import { AgentPicker, AGENT_SLEEVE } from './ui/AgentPicker';
+import { setSleeveColor } from './weapons/WeaponModels';
 import { SkinEditor } from './ui/SkinEditor';
 import * as THREE from 'three';
 import './styles/main.css';
@@ -75,6 +77,7 @@ function applyLoadout(equipPrimary = true) {
 }
 const loadoutMenu = new LoadoutMenu(uiRoot, currentLoadout());
 const skinEditor = new SkinEditor(uiRoot);
+const agentPicker = new AgentPicker(uiRoot, () => engine.renderer, () => engine.envMap);
 const buyMenu = new BuyMenu(uiRoot, eco, () => [currentLoadout().primary, currentLoadout().secondary, 'frag', 'flash', 'smoke']);
 
 /** Gives the player what the economy says they own and holds the best gun. */
@@ -217,6 +220,7 @@ function clearHeldInputs() {
 }
 
 function enterMenuMode() {
+  agentPicker.cancel();
   inMenu = true;
   paused = false;
   match.stop();
@@ -413,7 +417,23 @@ function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
   engine.viewScene.visible = true;
   hud.showToast(`${mapMgr.currentMap?.meta.name ?? mapId.toUpperCase()} · ${modeId.toUpperCase()}`);
   AudioEngine.playRadio('round_start');
-  if (modeId !== 'gungame' && bots) buyMenu.startBuyTime();
+  const team = mapMgr.playerTeam;
+  setSleeveColor(AGENT_SLEEVE[team][(Settings.data.agents?.[team] ?? 0) % AGENT_SLEEVE[team].length]);
+  if (bots && (modeId === 'defusal' || modeId === 'tdm' || modeId === 'zombie')) {
+    // CS-style agent pick before the action starts; the match waits behind it
+    paused = true;
+    desktop.release();
+    clearHeldInputs();
+    agentPicker.open(team, Settings.data.agents?.[team] ?? 0, 10, i => {
+      const a = { ...(Settings.data.agents ?? { ct: 0, t: 0 }), [team]: i };
+      Settings.update({ agents: a });
+      online.agents = a;
+      setSleeveColor(AGENT_SLEEVE[team][i]);
+      if (team === showcaseTeam) placeShowcase();
+      paused = false;
+      buyMenu.startBuyTime();
+    });
+  } else if (modeId !== 'gungame' && bots) buyMenu.startBuyTime();
   if (bots && (modeId === 'defusal' || modeId === 'tdm')) match.start(modeId, mapMgr.playerTeam, Settings.data.matchMinutes ?? 5);
   else if (bots && modeId === 'zombie') match.start('zombie', 'ct', Math.min(5, Settings.data.matchMinutes ?? 5));
 }
@@ -1085,7 +1105,7 @@ engine.start();
 
 // `?debug` exposes internals for automated browser checks (no effect on normal play)
 if (new URLSearchParams(location.search).has('debug')) {
-  (window as unknown as { __s2: unknown }).__s2 = { viewmodel, engine, player, mapMgr, effects, input, AssetLoader, startMatch, syncWeaponUi, WEAPONS, createTacticalSoldier, online, onlineGame, life, eco, buyMenu, home, hud, THREE, match };
+  (window as unknown as { __s2: unknown }).__s2 = { viewmodel, engine, player, mapMgr, effects, input, AssetLoader, startMatch, syncWeaponUi, WEAPONS, createTacticalSoldier, online, onlineGame, life, eco, buyMenu, home, hud, THREE, match, agentPicker, touch };
 }
 
 // ---------- Installable app (PWA): offline start + "Add to Home screen" ----------

@@ -40,6 +40,8 @@ export interface GameSettings {
   touchButtonScale: number;
   touchButtonOpacity: number;
   touchPositions: Record<string, TouchButtonPos>;
+  /** Size of single buttons (multiplies the overall size), by button id. */
+  touchSizes: Record<string, number>;
 
   // Video & Viewmodel
   quality: GraphicsQuality;
@@ -103,6 +105,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   touchButtonScale: 1.0,
   touchButtonOpacity: 0.88,
   touchPositions: {},
+  touchSizes: {},
 
   quality: detectDefaultQuality(),
   shadows: true,
@@ -144,6 +147,7 @@ function cloneDefaults(): GameSettings {
     ...DEFAULT_SETTINGS,
     crosshair: { ...DEFAULT_SETTINGS.crosshair },
     touchPositions: {},
+    touchSizes: {},
     skins: {},
   };
 }
@@ -183,6 +187,8 @@ class SettingsStore {
       touchPositions: saved.touchPositions && typeof saved.touchPositions === 'object'
         ? { ...(saved.touchPositions as Record<string, TouchButtonPos>) }
         : {},
+      touchSizes: Object.fromEntries(Object.entries((saved.touchSizes && typeof saved.touchSizes === 'object' ? saved.touchSizes : {}) as Record<string, unknown>)
+        .filter(([, v]) => typeof v === 'number' && v >= 0.5 && v <= 2)) as Record<string, number>,
       skins: Object.fromEntries(Object.entries((saved.skins && typeof saved.skins === 'object' ? saved.skins : {}) as Record<string, unknown>)
         .map(([k, v]) => [k, cleanSkin(v)]).filter(([, v]) => v)) as GameSettings['skins'],
       crosshair: {
