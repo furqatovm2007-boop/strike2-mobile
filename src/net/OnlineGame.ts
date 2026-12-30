@@ -1,3 +1,4 @@
+import { applySkin, cleanSkin, type WeaponSkin } from '../weapons/Skins';
 import * as THREE from 'three';
 import { AudioEngine } from '../audio/AudioEngine';
 import type { EffectsManager as Effects } from '../engine/Effects';
@@ -109,7 +110,7 @@ export class OnlineGame {
     this.d.startMap(party.map);
     mapMgr.clearBots();
     mapMgr.playerTeam = this.myTeam;
-    for (const m of party.members) this.addMember(m.id, m.name, m.team, m.ag);
+    for (const m of party.members) this.addMember(m.id, m.name, m.team, m.ag, m.sk);
     this.respawn(true);
     hud.setExternalScore(this.score, this.timeLeft);
     this.ui.classList.remove('hidden');
@@ -132,14 +133,16 @@ export class OnlineGame {
     for (const id of [...this.teams.keys()]) this.d.mapMgr.removeRemote(id);
   }
 
-  private addMember(id: string, name: string, team: Team, ag?: { ct: number; t: number }) {
+  private addMember(id: string, name: string, team: Team, ag?: { ct: number; t: number }, sk?: WeaponSkin) {
     this.names.set(id, name);
     this.teams.set(id, team);
     if (!this.stats.has(id)) this.stats.set(id, { k: 0, d: 0 });
     if (id === this.d.net.code) return;
     let h = 0;
     for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    this.d.mapMgr.addRemote(id, team, ag ? 1000 + (team === 'ct' ? ag.ct : ag.t) : h % 97, name, team === this.myTeam);
+    const tg = this.d.mapMgr.addRemote(id, team, ag ? 1000 + (team === 'ct' ? ag.ct : ag.t) : h % 97, name, team === this.myTeam);
+    const gun = tg?.soldier.muzzle.parent;
+    if (gun && sk) applySkin(gun, cleanSkin(sk), false);
   }
 
   private remote(id: string): BotTarget | undefined {
@@ -155,7 +158,7 @@ export class OnlineGame {
       if (this.teams.get(m.id) !== m.team || !this.names.has(m.id)) {
         if (m.id === this.d.net.code) continue;
         if (this.names.has(m.id)) this.pushFeed(`<b>${esc(m.name)}</b> joined`, 'sys');
-        this.addMember(m.id, m.name, m.team, m.ag);
+        this.addMember(m.id, m.name, m.team, m.ag, m.sk);
       }
     }
     for (const id of [...this.teams.keys()]) {

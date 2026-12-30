@@ -8,6 +8,7 @@ const I = {
   online: ico('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.3c3 .1 5.5 2.2 5.5 5.7"/>'),
   loadout: ico('<path d="M2 10h14l2-2h4v4h-3l-1 2H9l-1 4H4l1-4H2z"/><path d="M11 14v2"/>'),
   settings: ico('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+  skins: ico('<path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7" r="1.2" fill="currentColor"/><circle cx="15.5" cy="7.5" r="1.2" fill="currentColor"/>'),
   swap: ico('<path d="M4 8h13l-3-3M20 16H7l3 3"/>'),
   medal: ico('<circle cx="12" cy="15" r="5"/><path d="M8.5 10.5L6 3h4l2 4 2-4h4l-2.5 7.5"/><path d="M12 12.5l.9 1.8 2 .3-1.4 1.4.3 2-1.8-.9-1.8.9.3-2-1.4-1.4 2-.3z" fill="currentColor" stroke="none"/>'),
 };
@@ -28,6 +29,7 @@ export class HomeMenu {
   onStart: (() => void) | null = null;
   onPlay: (() => void) | null = null;
   onOnline: (() => void) | null = null;
+  onSkins: (() => void) | null = null;
   onLoadout: (() => void) | null = null;
   onSettings: (() => void) | null = null;
   onSwapTeam: (() => void) | null = null;
@@ -75,6 +77,7 @@ export class HomeMenu {
       if (a === 'play') this.onPlay?.();
       else if (a === 'online') this.onOnline?.();
       else if (a === 'loadout') this.onLoadout?.();
+      else if (a === 'skins') this.onSkins?.();
       else if (a === 'settings') this.onSettings?.();
       else if (a === 'swap') this.onSwapTeam?.();
       else if (a === 'agent-prev') this.onAgent?.(-1);
@@ -117,9 +120,10 @@ export class HomeMenu {
         <button type="button" class="home-icon-btn" data-act="settings" aria-label="Settings">${I.settings}</button>
       </header>
       <nav class="home-tiles">
-        <button type="button" class="home-tile home-play" data-act="play">${I.play}<span><b>PLAY</b><small>Bots · 9 maps · 4 modes</small></span></button>
+        <button type="button" class="home-tile home-play" data-act="play">${I.play}<span><b>PLAY</b><small>Bots · 13 maps · 5 modes</small></span></button>
         <button type="button" class="home-tile home-online" data-act="online">${I.online}<span><b>FRIENDS / ONLINE</b><small>Party up to 5 v 5</small></span></button>
         <button type="button" class="home-tile" data-act="loadout">${I.loadout}<span><b>LOADOUT</b><small>${l ? `${l.primary.toUpperCase()} + ${l.secondary.toUpperCase()}` : 'Pick your guns'}</small></span></button>
+        <button type="button" class="home-tile" data-act="skins">${I.skins}<span><b>SKINS</b><small>Paint your guns</small></span></button>
       </nav>
       ${agent ? `<div class="home-agent ${agent.team}">
         <button type="button" class="ha-arrow" data-act="agent-prev" aria-label="Previous agent">‹</button>

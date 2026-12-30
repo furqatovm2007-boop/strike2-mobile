@@ -4,7 +4,7 @@ export type WeaponId =
   | 'mp9' | 'mac10' | 'ump45' | 'mp5sd' | 'bizon'
   | 'nova' | 'xm1014' | 'mag7' | 'sawedoff'
   | 'm249' | 'negev' | 'mp7' | 'p90' | 'scar20' | 'r8'
-  | 'deagle' | 'usps' | 'glock' | 'p2000' | 'p250' | 'fiveseven' | 'cz75' | 'tec9'
+  | 'deagle' | 'usps' | 'dualies' | 'glock' | 'p2000' | 'p250' | 'fiveseven' | 'cz75' | 'tec9'
   | 'knife' | 'zeus' | 'frag' | 'flash' | 'smoke';
 export type WeaponCategory = 'rifle' | 'sniper' | 'smg' | 'shotgun' | 'lmg' | 'pistol' | 'melee' | 'grenade';
 export type WeaponSlot = 1 | 2 | 3 | 4;
@@ -46,6 +46,8 @@ export interface WeaponDef {
   gripOffset?: [number, number, number];
   /** Scope overlay style when `scopeZoom` is set: AWP crosshair (default) or rifle red-dot optic. */
   scopeStyle?: 'sniper' | 'reddot';
+  /** Two pistols, one in each hand, firing alternately (no aim-down-sights). */
+  akimbo?: boolean;
   killReward: number;
   /** Spray recoil table: [yawDeg, pitchDeg] per shot in burst. */
   recoilPattern: [number, number][];
@@ -260,6 +262,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   r8: gun({ id: 'r8', name: 'R8 Revolver', shortName: 'R8', slot: 2, category: 'pistol', price: 600,
     damage: 86, armorPen: 0.93, rpm: 120, auto: false, magSize: 8, reserveMax: 8, reloadTime: 2.3,
     moveSpeed: 0.92, baseSpread: 0.0035, moveSpread: 0.04, recoilPattern: [[0, 2.4], [0.2, 2.6]] }),
+  dualies: gun({ id: 'dualies', name: 'Twin Glocks', shortName: 'DUAL', slot: 2, category: 'pistol', price: 500,
+    damage: 30, armorPen: 0.5, rpm: 500, auto: false, magSize: 30, reserveMax: 120, reloadTime: 3.4,
+    moveSpeed: 1.0, baseSpread: 0.0065, moveSpread: 0.035, akimbo: true }),
   glock: gun({ id: 'glock', name: 'Glock-18', shortName: 'GLOCK', slot: 2, category: 'pistol', price: 200,
     damage: 30, armorPen: 0.47, rpm: 400, auto: false, magSize: 20, reserveMax: 120, reloadTime: 2.2,
     moveSpeed: 1.0, baseSpread: 0.0055, moveSpread: 0.03 }),

@@ -64,7 +64,9 @@ export interface MatchDeps {
  * Counter-Terrorists defuse, round money, first to 8 rounds or most rounds when time is up.
  */
 export class Match {
-  mode: 'tdm' | 'defusal' | null = null;
+  mode: 'tdm' | 'defusal' | 'zombie' | null = null;
+  /** Zombie mode: seconds until the first humans turn. */
+  infectT = 0;
   side: Side = 'ct';
   score = { ct: 0, t: 0 };
   phase: Phase = 'over';
@@ -144,20 +146,20 @@ export class Match {
   }
 
   get active() { return this.mode !== null && this.phase !== 'over'; }
-  get noRespawn() { return this.mode === 'defusal'; }
+  get noRespawn() { return this.mode === 'defusal' || this.mode === 'zombie'; }
   /** True while the player may not move (round freeze time). */
   get frozen() { return this.mode === 'defusal' && this.phase === 'freeze'; }
 
   /** Clock shown in the HUD: freeze, round, or bomb countdown. */
   get clock() {
-    if (this.mode === 'tdm') return this.matchLeft;
+    if (this.mode === 'tdm' || this.mode === 'zombie') return this.matchLeft;
     return this.phase === 'post' ? 0 : this.phaseLeft;
   }
 
   /** Offline, or the online party leader: this game decides the rules. */
   get authority() { const n = this.d.net(); return !n || n.isHost; }
 
-  start(mode: 'tdm' | 'defusal', side: Side, minutes: number) {
+  start(mode: 'tdm' | 'defusal' | 'zombie', side: Side, minutes: number) {
     this.mode = mode;
     this.side = side;
     this.score = { ct: 0, t: 0 };
@@ -166,6 +168,7 @@ export class Match {
     this.ui.classList.remove('hidden');
     const mm = this.d.mapMgr;
     mm.noRespawn = mode === 'defusal';
+    this.infectT = 0;
     this.bombMesh.removeFromParent();
     this.remoteAct = null;
     this.waitingAck = false;
@@ -183,6 +186,12 @@ export class Match {
       this.phase = 'live';
       this.setBomb('gone', null);
       this.banner.classList.add('hidden');
+      if (mode === 'zombie' && mm.currentMap) {
+        this.nav = new NavGraph(mm['physics'], mm.currentMap.botRoutes, mm.currentMap.navPaths, mm.currentMap.meta.bounds);
+        this.infectT = 12;
+        this.score = { ct: mm.targets.length + 1, t: 0 };
+        this.d.toast('☣ INFECTION IN 12 SECONDS · FIND A SPOT');
+      }
     }
   }
 
@@ -442,6 +451,7 @@ export class Match {
       if (this.matchLeft <= 0) this.finish();
       return;
     }
+    if (this.mode === 'zombie') { this.updateZombie(dt); return; }
 
     const mm = this.d.mapMgr;
     const lead = this.authority;
@@ -680,6 +690,50 @@ export class Match {
       this.progLbl.textContent = label;
       this.progBar.style.width = `${Math.min(100, prog * 100)}%`;
     }
+  }
+
+  private updateZombie(dt: number) {
+    const mm = this.d.mapMgr;
+    const bots = mm.targets.filter(t => !t.remoteId);
+    if (this.infectT > 0) {
+      const before = this.infectT;
+      this.infectT -= dt;
+      if (before > 3 && this.infectT <= 3) this.d.toast('☣ 3…');
+      if (this.infectT <= 0) {
+        // Two random humans turn
+        const humans = bots.filter(t => !t.zombie && t.downTimer <= 0).sort(() => Math.random() - 0.5);
+        for (const h of humans.slice(0, Math.min(2, Math.max(1, humans.length - 1)))) mm.infect(h);
+        this.d.toast('☣ THE INFECTION HAS STARTED · RUN!');
+        AudioEngine.playRadio('round_start');
+      }
+    }
+    const alive = this.d.playerAlive();
+    const humans = bots.filter(t => !t.zombie).length + (alive ? 1 : 0);
+    this.score = { ct: humans, t: bots.filter(t => t.zombie).length };
+    if (!alive && this.infectT <= 0) { this.end('t'); return; }
+    if (this.matchLeft <= 0) { this.end('ct'); return; }
+    // Zombies hunt the closest human; plan a path round the walls every so often
+    this.repathT -= dt;
+    if (this.repathT > 0 || !this.nav || this.infectT > 0) return;
+    this.repathT = 0.8;
+    const pp = this.d.playerPos();
+    for (const z of bots) {
+      if (!z.zombie || z.downTimer > 0) continue;
+      let goal: THREE.Vector3 | null = alive ? pp : null, bd = goal ? z.group.position.distanceTo(goal) : 1e9;
+      for (const h of bots) {
+        if (h.zombie || h.downTimer > 0) continue;
+        const d = z.group.position.distanceTo(h.group.position);
+        if (d < bd) { bd = d; goal = h.group.position; }
+      }
+      if (goal) mm.setPath(z, this.nav.path(z.group.position, goal));
+    }
+  }
+
+  /** Ends the match with a fixed winner (zombie mode decides by survival, not score). */
+  private end(winner: Side) {
+    if (this.phase === 'over') return;
+    this.phase = 'over';
+    this.d.onMatchEnd(winner, { ...this.score });
   }
 
   private finish() {

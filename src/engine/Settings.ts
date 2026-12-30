@@ -1,4 +1,5 @@
 import type { WeaponId } from '../weapons/WeaponDefs';
+import { cleanSkin, type WeaponSkin } from '../weapons/Skins';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
@@ -53,6 +54,8 @@ export interface GameSettings {
   matchMinutes: number;
   /** Chosen agent (character) index per side. */
   agents: { ct: number; t: number };
+  /** Painted weapon finishes, per gun. */
+  skins: Partial<Record<WeaponId, WeaponSkin>>;
   viewmodelPreset: 'classic' | 'desktop' | 'compact';
   showFps: boolean;
 
@@ -110,6 +113,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   difficulty: 'normal',
   matchMinutes: 5,
   agents: { ct: 0, t: 0 },
+  skins: {},
   viewmodelPreset: 'classic',
   showFps: true,
 
@@ -140,6 +144,7 @@ function cloneDefaults(): GameSettings {
     ...DEFAULT_SETTINGS,
     crosshair: { ...DEFAULT_SETTINGS.crosshair },
     touchPositions: {},
+    skins: {},
   };
 }
 
@@ -178,6 +183,8 @@ class SettingsStore {
       touchPositions: saved.touchPositions && typeof saved.touchPositions === 'object'
         ? { ...(saved.touchPositions as Record<string, TouchButtonPos>) }
         : {},
+      skins: Object.fromEntries(Object.entries((saved.skins && typeof saved.skins === 'object' ? saved.skins : {}) as Record<string, unknown>)
+        .map(([k, v]) => [k, cleanSkin(v)]).filter(([, v]) => v)) as GameSettings['skins'],
       crosshair: {
         ...base.crosshair,
         style: styleVal,

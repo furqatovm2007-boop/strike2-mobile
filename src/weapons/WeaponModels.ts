@@ -24,6 +24,8 @@ export interface WeaponRig {
   adsSight?: THREE.Object3D;
   gripR?: THREE.Object3D;
   handL?: THREE.Object3D;
+  /** Akimbo: the left-hand gun's muzzle/flash/eject; swapped with the main ones every shot. */
+  alt?: { muzzle: THREE.Object3D; flashMesh: THREE.Group; ejectPort: THREE.Object3D };
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -493,6 +495,19 @@ function buildGrenadeArms() {
  */
 export function buildWeaponRig(id: WeaponId): WeaponRig {
   ensureMaterials();
+  if (WEAPONS[id].akimbo) {
+    // Two copies of the base pistol; the left one is mirrored and moved across the screen
+    const r = buildWeaponRig('glock'), l = buildWeaponRig('glock');
+    const root = new THREE.Group();
+    root.add(r.root);
+    const [ox] = WEAPONS[id].viewOffset, [, ry] = WEAPONS[id].viewRot;
+    l.root.scale.x = -1;
+    l.root.position.x = -ox * 2;
+    l.root.rotation.y = -ry * 2;
+    root.add(l.root);
+    return { root, muzzle: r.muzzle, ejectPort: r.ejectPort, flashMesh: r.flashMesh, anim: r.anim,
+      alt: { muzzle: l.muzzle, flashMesh: l.flashMesh, ejectPort: l.ejectPort } };
+  }
 
   const gltf = AssetLoader.getCached(WEAPON_FP_MODEL_KEY[id]);
   if (gltf) {

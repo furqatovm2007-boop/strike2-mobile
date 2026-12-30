@@ -11,7 +11,7 @@ import { applyWorldWeathering, registerMaterialForKTX2Upgrade } from './Material
 export type TextureKind =
   | 'sandstone' | 'concrete' | 'crate' | 'containerRed' | 'containerBlue'
   | 'containerGreen' | 'brick' | 'metal' | 'sandFloor' | 'tiles' | 'plaster'
-  | 'snow' | 'asphalt' | 'planks';
+  | 'snow' | 'asphalt' | 'planks' | 'grass';
 
 interface PBRTextureSet {
   map: THREE.CanvasTexture;
@@ -73,6 +73,7 @@ const SURFACE_PBR: Record<TextureKind, { strength: number; roughMin: number; rou
   snow:           { strength: 1.6, roughMin: 0.55, roughMax: 0.92, metalness: 0.0, envIntensity: 0.6 },
   asphalt:        { strength: 2.4, roughMin: 0.70, roughMax: 0.97, metalness: 0.02, envIntensity: 0.4 },
   planks:         { strength: 3.4, roughMin: 0.60, roughMax: 0.92, metalness: 0.02, envIntensity: 0.45 },
+  grass:          { strength: 2.0, roughMin: 0.80, roughMax: 0.99, metalness: 0.0, envIntensity: 0.3 },
 };
 
 /**
@@ -80,6 +81,23 @@ const SURFACE_PBR: Record<TextureKind, { strength: number; roughMin: number; rou
  * so Sobel normals reflect real structural geometry rather than paint brightness alone.
  */
 const generators: Record<TextureKind, (g: CanvasRenderingContext2D, hg: CanvasRenderingContext2D, s: number, r: () => number) => void> = {
+  grass(g, hg, s, r) {
+    g.fillStyle = '#4f7a34'; g.fillRect(0, 0, s, s);
+    hg.fillStyle = '#808080'; hg.fillRect(0, 0, s, s);
+    blotches(g, s, r, 28, 'rgba(98,140,60,0.4)', s * 0.16);
+    blotches(g, s, r, 20, 'rgba(48,78,30,0.35)', s * 0.12);
+    blotches(g, s, r, 8, 'rgba(126,104,66,0.28)', s * 0.08); // worn dirt patches
+    // Grass blades
+    for (let i = 0; i < 9000; i++) {
+      const x = r() * s, y = r() * s, l = 3 + r() * 5, hue = 80 + r() * 30, li = 22 + r() * 22;
+      g.strokeStyle = `hsla(${hue}, 45%, ${li}%, 0.75)`; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 3, y - l); g.stroke();
+      hg.strokeStyle = `rgba(${150 + r() * 80},${150 + r() * 80},${150 + r() * 80},0.5)`;
+      hg.beginPath(); hg.moveTo(x, y); hg.lineTo(x + (r() - 0.5) * 3, y - l); hg.stroke();
+    }
+    grain(hg, s, r, 6000, 0.2);
+  },
+
   snow(g, hg, s, r) {
     g.fillStyle = '#e9eff6'; g.fillRect(0, 0, s, s);
     hg.fillStyle = '#9a9a9a'; hg.fillRect(0, 0, s, s);

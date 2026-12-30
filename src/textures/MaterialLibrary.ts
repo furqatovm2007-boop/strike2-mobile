@@ -43,6 +43,7 @@ const SURFACE_SPECS: Record<TextureKind, SurfaceSpec> = {
   containerGreen: { folder: 'corrugated_metal', tint: 0x488a5e, normalScale: 0.95, aoIntensity: 0.65, breakup: 0.10, grime: 0.12, edgeWear: 0.10 },
   metal:          { folder: 'metal',            normalScale: 0.85, aoIntensity: 0.62, breakup: 0.10, grime: 0.14, edgeWear: 0.12 },
   tiles:          { folder: 'tiles',            normalScale: 0.80, aoIntensity: 0.60, breakup: 0.08, grime: 0.10, edgeWear: 0.06 },
+  grass:          { folder: 'grass',            normalScale: 0.80, aoIntensity: 0.55, breakup: 0.18, grime: 0.04, edgeWear: 0.02 },
   snow:           { folder: 'snow',             normalScale: 0.65, aoIntensity: 0.45, breakup: 0.10, grime: 0.05, edgeWear: 0.04 },
   asphalt:        { folder: 'asphalt',          normalScale: 0.90, aoIntensity: 0.62, breakup: 0.14, grime: 0.10, edgeWear: 0.06 },
   planks:         { folder: 'wood_planks',      normalScale: 0.95, aoIntensity: 0.65, breakup: 0.10, grime: 0.14, edgeWear: 0.10 },

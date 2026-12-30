@@ -1,3 +1,4 @@
+import { cleanSkin, type WeaponSkin } from '../weapons/Skins';
 import type { MatchState, BombAction } from '../game/Match';
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 import type { MapId } from '../maps/MapBuilder';
@@ -14,7 +15,7 @@ import type { MapId } from '../maps/MapBuilder';
  */
 
 export type Team = 'ct' | 't';
-export interface Member { id: string; name: string; team: Team; /** Chosen agent per side */ ag?: { ct: number; t: number } }
+export interface Member { id: string; name: string; team: Team; /** Chosen agent per side */ ag?: { ct: number; t: number }; /** Paint on their main gun */ sk?: WeaponSkin }
 export interface Friend { code: string; name: string }
 export interface PartyState {
   host: string; members: Member[]; map: MapId; killLimit: number; inMatch: boolean; seed: number;
@@ -125,6 +126,8 @@ export class Online {
 
   /** My agents (characters), sent when joining so others see them. */
   agents: { ct: number; t: number } = { ct: 0, t: 0 };
+  /** My primary gun's skin, shown on my soldier's rifle for the others. */
+  skin: WeaponSkin | undefined;
 
   setName(name: string) {
     this.saved.name = name.trim().slice(0, 16) || this.saved.name;
@@ -231,7 +234,7 @@ export class Online {
   }
 
   private handleIncoming(conn: DataConnection) {
-    const meta = (conn.metadata ?? {}) as { kind?: string; name?: string; party?: string; ag?: unknown };
+    const meta = (conn.metadata ?? {}) as { kind?: string; name?: string; party?: string; ag?: unknown; sk?: unknown };
     const from = conn.peer.startsWith(PREFIX) ? conn.peer.slice(PREFIX.length) : conn.peer;
     if (meta.kind === 'ping') {
       conn.on('open', () => {
@@ -269,7 +272,7 @@ export class Online {
       if (!party.members.some(m => m.id === from)) {
         const ct = party.members.filter(m => m.team === 'ct').length;
         const t = party.members.length - ct;
-        party.members.push({ id: from, name: String(meta.name ?? from).slice(0, 16), team: ct <= t ? 'ct' : 't', ag: cleanAgents(meta.ag) });
+        party.members.push({ id: from, name: String(meta.name ?? from).slice(0, 16), team: ct <= t ? 'ct' : 't', ag: cleanAgents(meta.ag), sk: cleanSkin(meta.sk) });
       }
       this.addFriend(from, String(meta.name ?? ''));
       this.broadcastLobby();
@@ -289,7 +292,7 @@ export class Online {
 
   createParty(map: MapId = this.party?.map ?? 'dustline') {
     this.leaveParty(true);
-    this.party = { host: this.code, members: [{ id: this.code, name: this.name, team: 'ct', ag: this.agents }], map, killLimit: 30, inMatch: false, seed: 0, mode: this.party?.mode ?? 'tdm', minutes: this.party?.minutes ?? 10 };
+    this.party = { host: this.code, members: [{ id: this.code, name: this.name, team: 'ct', ag: this.agents, sk: this.skin }], map, killLimit: 30, inMatch: false, seed: 0, mode: this.party?.mode ?? 'tdm', minutes: this.party?.minutes ?? 10 };
     this.onChange?.();
   }
 
@@ -299,7 +302,7 @@ export class Online {
     if (code === this.code) { this.createParty(); return null; }
     try { await this.connect(); } catch (e) { return (e as Error).message; }
     this.leaveParty(true);
-    const conn = await this.dial(code, { kind: 'join', name: this.name, ag: this.agents }, 8000);
+    const conn = await this.dial(code, { kind: 'join', name: this.name, ag: this.agents, sk: this.skin }, 8000);
     if (!conn) return 'Player not found or offline. Ask them to open the game and check the code.';
     return new Promise(resolve => {
       let answered = false;

@@ -645,3 +645,382 @@ export const RAILYARD_META = metaFor(RAILYARD);
 export const buildFrost = (p: PhysicsWorld) => build(FROST, p);
 export const buildHarbor = (p: PhysicsWorld) => build(HARBOR, p);
 export const buildRailyard = (p: PhysicsWorld) => build(RAILYARD, p);
+
+
+// ================= MORE MAPS (desert town, snowy base, green valley, city street) =================
+
+/** Palm tree: curved trunk + fronds. `collide` gives the trunk a collider inside the play area. */
+function palm(b: MapBuilder, x: number, z: number, h = 6, collide = true) {
+  if (collide) b.block(x, 1.2, z, 0.5, 2.4, 0.5, 'planks', 'wood', 'cover');
+  const bark = mat(0x7a5a3a, { roughness: 0.95 }), leaf = mat(0x3f7a2e, { roughness: 0.85, side: THREE.DoubleSide });
+  const lean = 0.25;
+  for (let i = 0; i < 6; i++) {
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.17 - i * 0.012, 0.2 - i * 0.012, h / 6 + 0.05, 7), bark);
+    seg.position.set(x + Math.sin(i / 6 * lean * 4) * 0.25 * i / 6, h / 12 + i * h / 6, z); b.group.add(seg);
+  }
+  const tx = x + 0.25, ty = h;
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    const frond = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 2.8), leaf);
+    frond.position.set(tx + Math.cos(a) * 1.2, ty - 0.35, z + Math.sin(a) * 1.2);
+    frond.rotation.set(-Math.PI / 2 + 0.55, 0, 0); frond.rotation.y = -a + Math.PI / 2; frond.rotation.order = 'YXZ';
+    b.group.add(frond);
+  }
+}
+
+/** Leafy tree for the green valley. */
+function tree(b: MapBuilder, x: number, z: number, h = 6, collide = false) {
+  if (collide) b.block(x, 1.1, z, 0.6, 2.2, 0.6, 'planks', 'wood', 'cover');
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, h * 0.45, 7), mat(0x5a4030));
+  trunk.position.set(x, h * 0.22, z); b.group.add(trunk);
+  const leaves = mat(0x3b6e2a, { roughness: 0.9 });
+  for (const [dx, dy, dz, r] of [[0, 0.62, 0, 0.32], [0.35, 0.52, 0.2, 0.24], [-0.3, 0.55, -0.2, 0.25], [0.05, 0.78, -0.1, 0.22]]) {
+    const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(h * r, 1), leaves);
+    ball.position.set(x + dx * h * 0.4, h * dy, z + dz * h * 0.4); ball.castShadow = true; b.group.add(ball);
+  }
+}
+
+/** Parked car (collider + simple body, cabin, wheels, lights). */
+function car(b: MapBuilder, x: number, z: number, along: 'x' | 'z', color: number) {
+  const L = 4.2, Wd = 1.8;
+  const w = along === 'x' ? L : Wd, d = along === 'x' ? Wd : L;
+  b.block(x, 0.7, z, w, 1.4, d, 'metal', 'metal', 'cover');
+  const paint = mat(color, { metalness: 0.6, roughness: 0.35 });
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(L + 0.02, 0.75, Wd + 0.02), paint); body.position.y = 0.62; g.add(body);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(L * 0.52, 0.6, Wd * 0.92), paint); cab.position.set(-0.2, 1.28, 0); g.add(cab);
+  const glass = mat(0x1b2633, { metalness: 0.9, roughness: 0.1 });
+  const win = new THREE.Mesh(new THREE.BoxGeometry(L * 0.5, 0.42, Wd * 0.94), glass); win.position.set(-0.2, 1.3, 0); g.add(win);
+  const wheel = new THREE.CylinderGeometry(0.36, 0.36, 0.25, 14);
+  for (const dx of [-L * 0.33, L * 0.33]) for (const dz of [-Wd / 2, Wd / 2]) {
+    const wh = new THREE.Mesh(wheel, DARK_METAL); wh.rotation.x = Math.PI / 2; wh.position.set(dx, 0.36, dz); g.add(wh);
+  }
+  const head = mat(0xfff4d0, { emissive: 0xfff0c0, emissiveIntensity: 0.6 });
+  for (const dz of [-0.6, 0.6]) { const hl = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.3), head); hl.position.set(L / 2 + 0.01, 0.75, dz); g.add(hl); }
+  g.position.set(x, 0, z); if (along === 'z') g.rotation.y = Math.PI / 2;
+  b.group.add(g);
+}
+
+/** Rows of window panes on one face of a building (decoration only). */
+function windows(b: MapBuilder, x: number, z: number, w: number, h: number, face: '+x' | '-x' | '+z' | '-z', lit = 0.25, from = 1.6) {
+  const geo = new THREE.PlaneGeometry(1.1, 1.3);
+  const dark = mat(0x1d2a38, { metalness: 0.8, roughness: 0.15 }), warm = mat(0xffd9a0, { emissive: 0xffc070, emissiveIntensity: 1.1 });
+  const cols = Math.max(1, Math.floor(w / 2.4)), rows = Math.max(1, Math.floor((h - from) / 3));
+  let seed = Math.abs(Math.round(x * 13 + z * 7));
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    seed = (seed * 9301 + 49297) % 233280;
+    const m = new THREE.Mesh(geo, seed / 233280 < lit ? warm : dark);
+    const off = -w / 2 + (c + 0.5) * (w / cols), y = from + r * 3 + 0.8;
+    if (face === '+x' || face === '-x') { m.position.set(x, y, z + off); m.rotation.y = face === '+x' ? Math.PI / 2 : -Math.PI / 2; }
+    else { m.position.set(x + off, y, z); m.rotation.y = face === '+z' ? 0 : Math.PI; }
+    b.group.add(m);
+  }
+}
+
+/** Distant hills ring around the green valley. */
+function hills(b: MapBuilder, r0: number, color = 0x4d7a3a) {
+  const m = mat(color, { roughness: 1 });
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2, r = r0 + (i % 3) * 6;
+    const hill = new THREE.Mesh(new THREE.SphereGeometry(10 + (i % 4) * 3, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), m);
+    hill.scale.y = 0.45; hill.position.set(Math.cos(a) * r, -0.5, Math.sin(a) * r); b.group.add(hill);
+  }
+}
+
+// ---------------- OASIS TOWN ----------------
+const house = (x: number, z: number, w: number, d: number, h: number, tex: TextureKind = 'sandstone'): Solid[] => [
+  W(x, z, w, d, h, tex),
+  { x, z, w: w + 0.5, d: d + 0.5, h: 0.3, y: h, tex: 'plaster', kind: 'wall', surface: 'stone' },
+];
+const OASIS: MapSpec = {
+  meta: {
+    id: 'oasis', name: 'OASIS TOWN', subtitle: 'Desert Houses · Palm Square · Old Well', theme: 'DESERT DEFUSAL',
+    bounds: { minX: -30, maxX: 30, minZ: -30, maxZ: 30 }, radarScale: 1.55, shadowHalfW: 38, shadowHalfH: 38,
+    fogColor: 0xf2ddb4, fogDensity: 0.0065, accent: '#e8b04a',
+    atmo: {
+      sky: { stops: [[0, '#1f63b8'], [0.32, '#5ea3e6'], [0.48, '#cfe4f5'], [0.52, '#f3e2c0'], [0.65, '#d8b27a'], [1, '#9c7448']], sun: { x: 300, y: 150, r: 90, color: '255, 236, 190' }, clouds: { n: 12, color: '255,250,240' } },
+      sun: { color: 0xfff0d0, intensity: 3.0, pos: [30, 48, 20] },
+      hemi: { sky: 0xcfe2ff, ground: 0xb08450, intensity: 0.85 },
+    },
+  },
+  floor: { tex: 'sandFloor', tile: 3.6 }, perimeterTex: 'sandstone', perimeterH: 6.5,
+  solids: [
+    ...house(-12, -13, 9, 11, 5.5), ...house(12, -13, 9, 11, 5.5),
+    ...house(-12, 13, 9, 11, 5.5, 'plaster'), ...house(12, 13, 9, 11, 5.5, 'plaster'),
+    ...house(-25, 22, 7, 6, 4.5), ...house(25, 22, 7, 6, 4.5),
+    ...house(-25.5, -24, 6, 5, 4.2, 'plaster'), ...house(25.5, -24, 6, 5, 4.2, 'plaster'),
+    // Old well in the palm square + market carts
+    L(0, 0, 2.4, 2.4, 1.0, 'sandstone'),
+    L(-4, 8.5, 2.6, 1.2, 1.2, 'crate'), L(4, -8.5, 2.6, 1.2, 1.2, 'crate'),
+    // Bombsite A (west) and B (east)
+    C(-22, -10), C(-20, -12.6, 1.2, 1.6), C(-24, -13.4, 1.0), L(-19, -7, 3, 1, 1.0, 'sandstone'),
+    C(22, -10), C(20, -12.6, 1.2, 1.6), C(24, -13.4, 1.0), L(19, -7, 3, 1, 1.0, 'sandstone'),
+    // Lane cover
+    C(-22, 12), C(22, 10), C(-2.5, 17), C(2.5, -18), C(-19, 2, 1.0), C(19, -1, 1.0),
+  ],
+  decals: [
+    { text: 'A ←', x: -16.6, y: 2.2, z: -4, rot: Math.PI / 2, color: '#f59e0b' },
+    { text: 'B →', x: 16.6, y: 2.2, z: -4, rot: -Math.PI / 2, color: '#38bdf8' },
+  ],
+  sites: [{ id: 'A', x: -22, z: -11.5 }, { id: 'B', x: 22, z: -11.5 }],
+  ct: [sp(-4, -26, 'ct'), sp(4, -26, 'ct'), sp(0, -27, 'ct'), sp(-8, -26.5, 'ct'), sp(8, -26.5, 'ct')],
+  t: [sp(0, 26, 't'), sp(-4, 26, 't'), sp(4, 26, 't'), sp(-8, 26.5, 't'), sp(8, 26.5, 't')],
+  extraDm: [sp(-21, 0, 'ct'), sp(21, 0, 't'), sp(0, -4, 'ct')],
+  zones: [
+    { name: 'A HOUSES', minX: -30, maxX: -16.5, minZ: -19, maxZ: -4 },
+    { name: 'B HOUSES', minX: 16.5, maxX: 30, minZ: -19, maxZ: -4 },
+    { name: 'PALM SQUARE', minX: -7.5, maxX: 7.5, minZ: -7.5, maxZ: 7.5 },
+    { name: 'CT ROAD', minX: -30, maxX: 30, minZ: -30, maxZ: -19 },
+    { name: 'T ROAD', minX: -30, maxX: 30, minZ: 19, maxZ: 30 },
+    { name: 'WEST STREET', minX: -30, maxX: -16.5, minZ: -4, maxZ: 19 },
+    { name: 'EAST STREET', minX: 16.5, maxX: 30, minZ: -4, maxZ: 19 },
+    { name: 'MID', minX: -7.5, maxX: 7.5, minZ: -19, maxZ: 19 },
+  ],
+  routes: [
+    route('t', 0, [[-21, 24], [-21, 4], [-20, -8]]),
+    route('t', 1, [[2.4, 24], [2.4, 7], [2.4, -6]]),
+    route('t', 2, [[21, 24], [21, 4], [20, -8]]),
+    route('t', 3, [[-1, 24], [-1, 4], [-18, 4], [-1, 4]]),
+    route('t', 4, [[5, 24], [5, 2], [18, 2], [5, 2]]),
+    route('ct', 0, [[-17.5, -26], [-17.5, -12], [-17.5, -4]]),
+    route('ct', 1, [[17.5, -26], [17.5, -12], [17.5, -4]]),
+    route('ct', 2, [[0, -26], [-2.4, -9], [-2.4, -5]]),
+    route('ct', 3, [[-3, -26], [-3, -4], [-15, -1], [-3, -4]]),
+  ],
+  orbit: { r: 40, h: 24 },
+  extras: b => {
+    for (const [x, z, h] of [[-5, -4, 6.5], [5, 4, 6], [-5, 5, 5.5], [5.2, -5.5, 6.8], [-22, 4, 6], [22, 6, 6.4]] as [number, number, number][]) palm(b, x, z, h);
+    for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2; palm(b, Math.cos(a) * 36, Math.sin(a) * 36, 7 + (i % 3), false); }
+    // Little domes on the corner houses
+    const dome = mat(0x3d8fb0, { roughness: 0.4, metalness: 0.2 });
+    for (const [x, z] of [[-12, -13], [12, -13]]) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(2.2, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2), dome); d.position.set(x, 5.8, z); b.group.add(d);
+    }
+    lamp(b, -7.3, -21, 4.4); lamp(b, 7.3, 21, 4.4);
+  },
+};
+
+// ---------------- NORTH CITADEL (snowy military base) ----------------
+const NORTH: MapSpec = {
+  meta: {
+    id: 'citadel', name: 'NORTH CITADEL', subtitle: 'Snowy Base · Hangar · Bunkers', theme: 'WINTER BASE',
+    bounds: { minX: -30, maxX: 30, minZ: -28, maxZ: 28 }, radarScale: 1.6, shadowHalfW: 38, shadowHalfH: 36,
+    fogColor: 0xdfe6ee, fogDensity: 0.011, accent: '#9cc8ff',
+    atmo: {
+      sky: { stops: [[0, '#5a718c'], [0.35, '#9fb3c9'], [0.5, '#e8edf2'], [1, '#bcc7d3']], clouds: { n: 50, color: '236,240,246' } },
+      sun: { color: 0xeef3ff, intensity: 1.9, pos: [-30, 40, -20] },
+      hemi: { sky: 0xdde8f8, ground: 0xc9d3de, intensity: 1.05 },
+    },
+  },
+  floor: { tex: 'snow', tile: 4 }, perimeterTex: 'concrete', perimeterH: 4,
+  solids: [
+    // Big hangar in the middle with two wide doors (north + south openings)
+    W(-8, -6, 0.8, 10, 6, 'metal', 'metal'), W(8, -6, 0.8, 10, 6, 'metal', 'metal'),
+    W(-5.5, -1.4, 4.2, 0.8, 6, 'metal', 'metal'), W(5.5, -1.4, 4.2, 0.8, 6, 'metal', 'metal'),
+    { x: 0, z: -6, w: 17, d: 10.8, h: 0.4, y: 6, tex: 'metal', kind: 'wall', surface: 'metal' },
+    // Bunkers
+    W(-19, 10, 8, 6, 3.2, 'concrete', 'concrete'), W(19, 10, 8, 6, 3.2, 'concrete', 'concrete'),
+    W(-13, 19, 6, 4, 3.2, 'concrete', 'concrete'), W(13, 19, 6, 4, 3.2, 'concrete', 'concrete'),
+    W(-20, -20, 7, 5, 3.6, 'concrete', 'concrete'), W(20, -20, 7, 5, 3.6, 'concrete', 'concrete'),
+    // Sites: A = fuel tanks west, B = radar truck yard east
+    { x: -22, z: -6, w: 2.6, d: 6.1, h: 2.6, tex: 'containerGreen', kind: 'container', surface: 'metal' },
+    C(-26, -10), C(-18, -10.5, 1.2, 1.5), C(-25.5, -2, 1.0),
+    { x: 22, z: -6, w: 2.6, d: 6.1, h: 2.6, tex: 'containerBlue', kind: 'container', surface: 'metal' },
+    C(26, -10), C(18, -10.5, 1.2, 1.5), C(25.5, -2, 1.0),
+    // Sandbag walls and crates in lanes
+    L(-12, 3, 3.4, 0.9, 1.1, 'sandFloor'), L(12, 3, 3.4, 0.9, 1.1, 'sandFloor'),
+    L(0, 8, 4, 0.9, 1.1, 'sandFloor'), C(0, -6, 1.3, 1.1), C(-3, -9), C(3, -3),
+    C(-24, 18), C(24, 18), C(-6, 22, 1.2), C(6, -22, 1.2),
+  ],
+  decals: [
+    { text: 'A ←', x: -8.45, y: 2.4, z: -6, rot: -Math.PI / 2, color: '#f59e0b' },
+    { text: 'B →', x: 8.45, y: 2.4, z: -6, rot: Math.PI / 2, color: '#38bdf8' },
+    { text: 'HANGAR 2', x: 0, y: 4.6, z: -11.35, rot: Math.PI, color: '#9cc8ff' },
+  ],
+  sites: [{ id: 'A', x: -22, z: -10 }, { id: 'B', x: 22, z: -10 }],
+  ct: [sp(-4, -25, 'ct'), sp(4, -25, 'ct'), sp(0, -25.5, 'ct'), sp(-9, -25, 'ct'), sp(9, -25, 'ct')],
+  t: [sp(0, 25, 't'), sp(-4, 25, 't'), sp(4, 25, 't'), sp(-8, 25.5, 't'), sp(8, 25.5, 't')],
+  extraDm: [sp(0, -6, 'ct'), sp(-14, 0, 't'), sp(14, 0, 'ct')],
+  zones: [
+    { name: 'A FUEL', minX: -30, maxX: -15, minZ: -17, maxZ: 0 },
+    { name: 'B RADAR', minX: 15, maxX: 30, minZ: -17, maxZ: 0 },
+    { name: 'HANGAR', minX: -8, maxX: 8, minZ: -11, maxZ: -1 },
+    { name: 'BUNKERS', minX: -30, maxX: 30, minZ: 0, maxZ: 17 },
+    { name: 'CT GATE', minX: -30, maxX: 30, minZ: -28, maxZ: -17 },
+    { name: 'T GATE', minX: -30, maxX: 30, minZ: 17, maxZ: 28 },
+  ],
+  routes: [
+    route('t', 0, [[-24, 23], [-25, 4], [-23, -6]]),
+    route('t', 1, [[0, 23], [0, 4], [0, -6], [0, -12]]),
+    route('t', 2, [[24, 23], [25, 4], [23, -6]]),
+    route('t', 3, [[-4, 23], [-11, 6], [-14, -4], [-11, 6]]),
+    route('t', 4, [[4, 23], [11, 6], [14, -4], [11, 6]]),
+    route('ct', 0, [[-12, -24], [-14, -12], [-14, -2]]),
+    route('ct', 1, [[12, -24], [14, -12], [14, -2]]),
+    route('ct', 2, [[0, -24], [0, -13], [0, -6]]),
+    route('ct', 3, [[-3, -24], [-26, -16], [-26, 0], [-26, -16]]),
+  ],
+  orbit: { r: 40, h: 24 },
+  extras: b => {
+    for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2, rr = 35 + (i % 3) * 3; pine(b, Math.cos(a) * rr, Math.sin(a) * rr, 7 + (i % 4) * 1.4); }
+    // Watch towers outside the corners
+    for (const [x, z] of [[-33, -31], [33, -31], [-33, 31], [33, 31]]) {
+      for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 8, 0.2), DARK_METAL); leg.position.set(x + dx, 4, z + dz); b.group.add(leg); }
+      const hut = new THREE.Mesh(new THREE.BoxGeometry(3, 2, 3), mat(0x5b6168)); hut.position.set(x, 9, z); b.group.add(hut);
+    }
+    lamp(b, -8.6, 0.2, 5, 0xe8f0ff); lamp(b, 8.6, 0.2, 5, 0xe8f0ff);
+    const beacon = glow(b, 0, 6.8, -6, 0xff4040, 1.3);
+    const snow = snowfall(b);
+    return (dt, time, cam) => { snow(dt, time, cam); beacon.material.opacity = Math.sin(time * 3) > 0 ? 1 : 0.2; };
+  },
+};
+
+// ---------------- GREEN VALLEY ----------------
+const VALLEY: MapSpec = {
+  meta: {
+    id: 'valley', name: 'GREEN VALLEY', subtitle: 'Farm · Barn · Stone Walls · Open Fields', theme: 'LONG RANGE',
+    bounds: { minX: -32, maxX: 32, minZ: -30, maxZ: 30 }, radarScale: 1.45, shadowHalfW: 40, shadowHalfH: 38,
+    fogColor: 0xc9dcec, fogDensity: 0.006, accent: '#7bc96f',
+    atmo: {
+      sky: { stops: [[0, '#2f6fb8'], [0.35, '#79b0e3'], [0.5, '#d9ebf7'], [0.54, '#cfe0c4'], [1, '#6f8f5a']], sun: { x: 360, y: 140, r: 90, color: '255, 248, 220' }, clouds: { n: 30, color: '255,255,255' } },
+      sun: { color: 0xfff6e0, intensity: 2.8, pos: [34, 46, 18] },
+      hemi: { sky: 0xd4e6ff, ground: 0x5d7a40, intensity: 0.85 },
+    },
+  },
+  floor: { tex: 'grass', tile: 4 }, perimeterTex: 'brick', perimeterH: 2.6,
+  solids: [
+    // Barn (A side) and farmhouse (B side)
+    W(-18, -8, 10, 0.6, 5.5, 'planks', 'wood'), W(-18, 4, 10, 0.6, 5.5, 'planks', 'wood'),
+    W(-23, -2, 0.6, 12.6, 5.5, 'planks', 'wood'),
+    { x: -18, z: -2, w: 10.6, d: 12.8, h: 0.4, y: 5.5, tex: 'planks', kind: 'wall', surface: 'wood' },
+    ...house(18, -2, 8, 8, 4.6, 'brick'),
+    // Dry-stone walls cutting the fields
+    L(-6, -14, 10, 0.8, 1.2, 'sandstone'), L(8, -14, 8, 0.8, 1.2, 'sandstone'),
+    L(-8, 12, 8, 0.8, 1.2, 'sandstone'), L(6, 12, 10, 0.8, 1.2, 'sandstone'),
+    L(0, -2, 0.8, 8, 1.2, 'sandstone'),
+    // Hay bales and crates
+    C(-12, -16, 1.3, 1.2), C(-10.4, -17.4, 1.3, 1.2), C(12, 16, 1.3, 1.2), C(13.6, 17.4, 1.3, 1.2),
+    C(-27, -12), C(-26, 8), C(27, -12, 1.2), C(26, 9), C(5, 3), C(-5, -6),
+    { x: 26, z: -20, w: 2.6, d: 6.1, h: 2.6, tex: 'containerGreen', kind: 'container', surface: 'metal' },
+  ],
+  sites: [{ id: 'A', x: -18, z: -2 }, { id: 'B', x: 24, z: -12 }],
+  ct: [sp(-4, -27, 'ct'), sp(4, -27, 'ct'), sp(0, -27.5, 'ct'), sp(-9, -27, 'ct'), sp(9, -27, 'ct')],
+  t: [sp(0, 27, 't'), sp(-4, 27, 't'), sp(4, 27, 't'), sp(-9, 27, 't'), sp(9, 27, 't')],
+  extraDm: [sp(-18, -2, 'ct'), sp(0, 6, 't'), sp(24, 4, 'ct')],
+  zones: [
+    { name: 'A BARN', minX: -23, maxX: -13, minZ: -8, maxZ: 4 },
+    { name: 'B FARM', minX: 14, maxX: 32, minZ: -18, maxZ: 4 },
+    { name: 'FIELDS', minX: -13, maxX: 14, minZ: -14, maxZ: 12 },
+    { name: 'CT ROAD', minX: -32, maxX: 32, minZ: -30, maxZ: -14 },
+    { name: 'T ROAD', minX: -32, maxX: 32, minZ: 12, maxZ: 30 },
+    { name: 'WEST FIELD', minX: -32, maxX: -23, minZ: -14, maxZ: 12 },
+  ],
+  routes: [
+    route('t', 0, [[-12, 25], [-12, 8], [-14, -1]]),
+    route('t', 1, [[3, 25], [3, 7], [3, -8]]),
+    route('t', 2, [[22, 25], [22, 6], [24, -8]]),
+    route('t', 3, [[-26, 25], [-27, 2], [-24, -10]]),
+    route('ct', 0, [[-14, -26], [-16, -12], [-14, -4]]),
+    route('ct', 1, [[16, -26], [22, -16], [26, -6]]),
+    route('ct', 2, [[0, -26], [2, -10], [3, 4]]),
+  ],
+  orbit: { r: 44, h: 26 },
+  extras: b => {
+    hills(b, 52);
+    for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2 + 0.1; tree(b, Math.cos(a) * 38, Math.sin(a) * 36, 6 + (i % 3) * 1.5); }
+    tree(b, -6, 20, 6, true); tree(b, 8, -21, 6.5, true); tree(b, -28, -24, 6, true);
+    // Barn roof ridge + windmill
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 7.4, 3, 4, 1), mat(0x8a2c24)); roof.rotation.y = Math.PI / 4; roof.scale.z = 1.2;
+    roof.position.set(-18, 7.4, -2); b.group.add(roof);
+    const mill = new THREE.Group(); mill.position.set(-40, 0, 18);
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.8, 12, 8), mat(0xe8e0d0)); tower.position.y = 6; mill.add(tower);
+    const blades = new THREE.Group(); blades.position.set(1.9, 11, 0);
+    for (let k = 0; k < 4; k++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(0.1, 7, 0.9), mat(0xb9b0a0)); bl.position.y = 3.5; const arm = new THREE.Group(); arm.rotation.x = k * Math.PI / 2; arm.add(bl); blades.add(arm); }
+    mill.add(blades); b.group.add(mill);
+    return (dt: number) => { blades.rotation.x += dt * 0.8; };
+  },
+};
+
+// ---------------- DOWNTOWN (city street) ----------------
+const tower = (x: number, z: number, w: number, d: number, h: number, tex: TextureKind): Solid => W(x, z, w, d, h, tex, 'concrete');
+const DOWNTOWN: MapSpec = {
+  meta: {
+    id: 'downtown', name: 'DOWNTOWN', subtitle: 'Main Street · Tall Buildings · Parked Cars', theme: 'CITY DEFUSAL',
+    bounds: { minX: -24, maxX: 24, minZ: -34, maxZ: 34 }, radarScale: 1.45, shadowHalfW: 32, shadowHalfH: 42,
+    fogColor: 0xc8d0da, fogDensity: 0.0075, accent: '#5cc8ff',
+    atmo: {
+      sky: { stops: [[0, '#3d6aa3'], [0.35, '#8db4dc'], [0.5, '#e6eef6'], [1, '#8f98a3']], clouds: { n: 28, color: '246,248,252' } },
+      sun: { color: 0xfff4e0, intensity: 2.6, pos: [24, 52, 14] },
+      hemi: { sky: 0xd9e6f6, ground: 0x7d7a76, intensity: 0.95 },
+    },
+  },
+  floor: { tex: 'asphalt', tile: 5 }, perimeterTex: 'concrete', perimeterH: 6,
+  solids: [
+    // Tall buildings either side of the main street (x ∈ -6..6)
+    tower(-15, -24, 14, 12, 16, 'concrete'), tower(15, -24, 14, 12, 18, 'brick'),
+    tower(-15, -4, 14, 14, 20, 'brick'), tower(15, -4, 14, 14, 15, 'concrete'),
+    tower(-15, 20, 14, 12, 17, 'plaster'), tower(15, 20, 14, 12, 19, 'concrete'),
+    // Shop counters / kiosks narrowing the side alleys (z ≈ -15.5 and z ≈ 9.5 cross streets)
+    L(-21, 9.5, 1.2, 3, 1.2, 'metal'), L(21, -15.5, 1.2, 3, 1.2, 'metal'),
+    // Bus stop + barriers mid street
+    L(-4.6, 0, 0.4, 5, 2.2, 'metal'), L(4.6, 6, 0.4, 4, 1.1, 'concrete'),
+    L(0, -10, 3, 0.6, 1.0, 'concrete'), L(0, 14, 3, 0.6, 1.0, 'concrete'),
+    // Site crates (A = west cross street, B = east cross street)
+    C(-12, -15.5, 1.2, 1.5), C(-17, -14.5), C(-19.5, -16.4, 1.0),
+    C(12, 9.5, 1.2, 1.5), C(17, 10.5), C(19.5, 8.6, 1.0),
+  ],
+  decals: [
+    { text: 'A ←', x: -7.95, y: 2.3, z: -11, rot: Math.PI / 2, color: '#f59e0b' },
+    { text: 'B →', x: 7.95, y: 2.3, z: 4, rot: -Math.PI / 2, color: '#38bdf8' },
+    { text: 'MAIN ST', x: -7.95, y: 4.5, z: 22, rot: Math.PI / 2, color: '#5cc8ff' },
+  ],
+  sites: [{ id: 'A', x: -16, z: -15.5 }, { id: 'B', x: 16, z: 9.5 }],
+  ct: [sp(-3, -31, 'ct'), sp(3, -31, 'ct'), sp(0, -32, 'ct'), sp(-5, -32, 'ct'), sp(5, -32, 'ct')],
+  t: [sp(0, 31, 't'), sp(-3, 31, 't'), sp(3, 31, 't'), sp(-5, 32, 't'), sp(5, 32, 't')],
+  extraDm: [sp(-16, -15.5, 'ct'), sp(16, 9.5, 't'), sp(0, 0, 'ct'), sp(16, -15.5, 't'), sp(-16, 9.5, 'ct')],
+  zones: [
+    { name: 'A STREET', minX: -24, maxX: -6, minZ: -18.5, maxZ: -11 },
+    { name: 'B STREET', minX: 6, maxX: 24, minZ: 3, maxZ: 14 },
+    { name: 'MAIN STREET', minX: -6, maxX: 6, minZ: -30, maxZ: 30 },
+    { name: 'CT END', minX: -24, maxX: 24, minZ: -34, maxZ: -30 },
+    { name: 'T END', minX: -24, maxX: 24, minZ: 26, maxZ: 34 },
+    { name: 'BACK ALLEY', minX: -24, maxX: 24, minZ: -18, maxZ: 26 },
+  ],
+  routes: [
+    route('t', 0, [[-3, 29], [-3, 12], [-3, -15], [-14, -15.5]]),
+    route('t', 1, [[3, 29], [3, 9.5], [14, 9.5]]),
+    route('t', 2, [[0, 29], [0, 2], [0, -8]]),
+    route('t', 3, [[-4, 29], [-4, 9.5], [-20, 9.5], [-4, 9.5]]),
+    route('ct', 0, [[-3, -30], [-3, -15.5], [-14, -15.5]]),
+    route('ct', 1, [[3, -30], [3, -2], [3, 9.5], [14, 9.5]]),
+    route('ct', 2, [[0, -30], [0, -12], [0, 4]]),
+    route('ct', 3, [[4, -30], [4, -15.5], [20, -15.5], [4, -15.5]]),
+  ],
+  orbit: { r: 46, h: 34 },
+  extras: b => {
+    car(b, -3.5, -21, 'z', 0xb3242a); car(b, 3.4, -4, 'z', 0x2457a8); car(b, -3.2, 20, 'z', 0xe0e0e0);
+    car(b, 3.6, 24, 'z', 0x222222); car(b, -14, 9.5, 'x', 0xd4a017); car(b, 14, -15.5, 'x', 0x3f7d3a);
+    // Windows on the street-facing sides of every tower
+    for (const [x, z, w, d, h] of [[-15, -24, 14, 12, 16], [15, -24, 14, 12, 18], [-15, -4, 14, 14, 20], [15, -4, 14, 14, 15], [-15, 20, 14, 12, 17], [15, 20, 14, 12, 19]] as [number, number, number, number, number][]) {
+      windows(b, x + (x < 0 ? w / 2 + 0.02 : -w / 2 - 0.02), z, d, h, x < 0 ? '+x' : '-x');
+      windows(b, x, z - d / 2 - 0.02, w, h, '-z');
+      windows(b, x, z + d / 2 + 0.02, w, h, '+z');
+    }
+    // Skyline beyond the walls
+    const far = mat(0x7a8696, { roughness: 0.9 });
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2, r = 50 + (i % 3) * 6, h = 20 + ((i * 7) % 5) * 8;
+      const bld = new THREE.Mesh(new THREE.BoxGeometry(10, h, 10), far); bld.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r); b.group.add(bld);
+    }
+    for (const z of [-28, -8, 12, 28]) { lamp(b, -6.2, z, 5); lamp(b, 6.2, z + 6, 5); }
+  },
+};
+
+export const OASIS_META = metaFor(OASIS);
+export const CITADEL_META = metaFor(NORTH);
+export const VALLEY_META = metaFor(VALLEY);
+export const DOWNTOWN_META = metaFor(DOWNTOWN);
+export const buildOasis = (p: PhysicsWorld) => build(OASIS, p);
+export const buildCitadel = (p: PhysicsWorld) => build(NORTH, p);
+export const buildValley = (p: PhysicsWorld) => build(VALLEY, p);
+export const buildDowntown = (p: PhysicsWorld) => build(DOWNTOWN, p);

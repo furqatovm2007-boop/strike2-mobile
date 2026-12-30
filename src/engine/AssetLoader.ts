@@ -29,7 +29,7 @@ export const MODEL_FILES = {
 
 export type ModelKey = keyof typeof MODEL_FILES;
 
-export const WEAPON_FP_MODEL_KEY = Object.fromEntries(FP_WEAPONS.map(w => [w, `${w}_fp`])) as Record<WeaponId, ModelKey>;
+export const WEAPON_FP_MODEL_KEY = { ...Object.fromEntries(FP_WEAPONS.map(w => [w, `${w}_fp`])), dualies: 'glock_fp' } as Record<WeaponId, ModelKey>;
 
 export interface AnimatedInstance<Clip extends string = string> {
   root: THREE.Object3D;

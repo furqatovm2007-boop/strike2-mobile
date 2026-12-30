@@ -1,4 +1,5 @@
-import { buildBazaar, buildOffice, buildArena, buildFrost, buildHarbor, buildRailyard, BAZAAR_META, OFFICE_META, ARENA_META, FROST_META, HARBOR_META, RAILYARD_META } from './NewMaps';
+import { buildBazaar, buildOffice, buildArena, buildFrost, buildHarbor, buildRailyard, BAZAAR_META, OFFICE_META, ARENA_META, FROST_META, HARBOR_META, RAILYARD_META,
+  buildOasis, buildCitadel, buildValley, buildDowntown, OASIS_META, CITADEL_META, VALLEY_META, DOWNTOWN_META } from './NewMaps';
 import * as THREE from 'three';
 import { Engine } from '../engine/Engine';
 import { PhysicsWorld } from '../engine/Physics';
@@ -36,6 +37,12 @@ export const GAME_MODES: GameModeMeta[] = [
     name: 'Gun Game',
     badge: 'FREE-FOR-ALL',
     desc: 'Kill advances weapon tier: AK → M4 → AWP → Deagle → Knife',
+  },
+  {
+    id: 'zombie',
+    name: 'Zombie Infection',
+    badge: 'SURVIVAL',
+    desc: 'Survive the clock · a bite turns humans into zombies',
   },
   {
     id: 'practice',
@@ -87,6 +94,10 @@ const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; g
     envIntensity: 1.0,
     grade: { tint: [1.0, 1.0, 1.0], contrast: 1.02, saturation: 1.03, vignette: 0.08, bloomScale: 0.8 },
   },
+  oasis: { hdri: 'goegap', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.98], contrast: 1.02, saturation: 1.03, vignette: 0.08, bloomScale: 0.7 } },
+  citadel: { hdri: 'snowy_field', envIntensity: 1.0, grade: { tint: [0.98, 1.0, 1.02], contrast: 1.02, saturation: 1.0, vignette: 0.07, bloomScale: 0.65 } },
+  valley: { hdri: 'kloppenheim_06', envIntensity: 1.0, grade: { tint: [1.0, 1.01, 0.99], contrast: 1.02, saturation: 1.04, vignette: 0.07, bloomScale: 0.6 } },
+  downtown: { hdri: 'cannon', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.03, saturation: 1.01, vignette: 0.08, bloomScale: 0.75 } },
   railyard: {
     hdri: 'twilight_sunset',
     envIntensity: 0.95,
@@ -104,6 +115,10 @@ export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
     case 'frost': return buildFrost(physics);
     case 'harbor': return buildHarbor(physics);
     case 'railyard': return buildRailyard(physics);
+    case 'oasis': return buildOasis(physics);
+    case 'citadel': return buildCitadel(physics);
+    case 'valley': return buildValley(physics);
+    case 'downtown': return buildDowntown(physics);
     default: return buildDustline(physics);
   }
 }
@@ -118,6 +133,10 @@ export const MAP_METAS: MapMeta[] = [
   FROST_META,
   HARBOR_META,
   RAILYARD_META,
+  OASIS_META,
+  CITADEL_META,
+  VALLEY_META,
+  DOWNTOWN_META,
 ];
 
 export interface BotTarget {
@@ -156,6 +175,8 @@ export interface BotTarget {
   facing?: number;
   pathIdx?: number;
   atGoal?: boolean;
+  /** Zombie mode: this bot has been infected. */
+  zombie?: boolean;
 }
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
@@ -165,6 +186,36 @@ export const DIFFICULTY: Record<Difficulty, { hit: number; react: number; cd: [n
   normal: { hit: 0.38, react: 0.65, cd: [1.1, 2.2], burst: 3, dmg: 17, range: 40 },
   hard: { hit: 0.55, react: 0.32, cd: [0.6, 1.3], burst: 4, dmg: 23, range: 50 },
 };
+
+/** Zombie strength per difficulty: health, run speed (m/s), bite damage to the player. */
+export const ZOMBIE: Record<Difficulty, { hp: number; speed: number; dmg: number }> = {
+  easy: { hp: 220, speed: 3.6, dmg: 20 },
+  normal: { hp: 300, speed: 4.1, dmg: 28 },
+  hard: { hp: 400, speed: 4.6, dmg: 36 },
+};
+
+/** Rotten skin, dark rags, glowing eyes, no gun. */
+function zombify(s: TacticalSoldier) {
+  const skin = new THREE.Color(0x7fae5a), rag = new THREE.Color(0x3b3a2a);
+  s.root.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const mats = (Array.isArray(m.material) ? m.material : [m.material]).map(mt => {
+      const c = (mt as THREE.MeshStandardMaterial).clone();
+      if (c.color) c.color.multiply(c.map ? skin : new THREE.Color(1, 1, 1)).lerp(c.map ? skin : rag, c.map ? 0.25 : 0.55);
+      return c;
+    });
+    m.material = Array.isArray(m.material) ? mats : mats[0];
+  });
+  if (s.muzzle.parent) s.muzzle.parent.visible = false;
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff3020 });
+  const head = s.joints.headPivot;
+  for (const dx of [-0.07, 0.07]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 4), eyeMat);
+    e.position.set(dx, 0.08, 0.13);
+    head?.add(e);
+  }
+}
 
 const BOT_NAMES = ['Aziz', 'Bobur', 'Sardor', 'Jasur', 'Timur', 'Dilshod', 'Rustam', 'Sanjar', 'Otabek', 'Ulug\'bek', 'Farrux', 'Botir'];
 
@@ -207,6 +258,8 @@ export class MapManager {
   difficulty: Difficulty = 'normal';
   /** Team the bots treat as "the player's" (enemy bots shoot at the player). */
   playerTeam: 'ct' | 't' = 'ct';
+  /** A zombie bit a human bot (it is now a zombie). */
+  onInfect: ((victim: BotTarget, by: BotTarget) => void) | null = null;
 
   private tmpMuzzle = new THREE.Vector3();
   private tmpTarget = new THREE.Vector3();
@@ -326,7 +379,9 @@ export class MapManager {
       const groundY = this.physics.getGroundY(start.x, start.z, 2.6);
       const yaw = route.spawnYaw ?? (route.team === 't' ? Math.PI : 0);
 
-      const soldier = createTacticalSoldier(route.team, route.variant);
+      // Zombie mode: everyone starts human, on the player's side
+      const team = modeId === 'zombie' ? 'ct' : route.team;
+      const soldier = createTacticalSoldier(team, route.variant + (modeId === 'zombie' && route.team === 't' ? 3 : 0));
       const group = soldier.root;
       group.position.set(start.x, groundY, start.z);
       group.rotation.y = yaw;
@@ -350,7 +405,7 @@ export class MapManager {
       }
       t.name = BOT_NAMES[this.targets.length % BOT_NAMES.length];
       // Teammates carry a floating name tag so you can tell friend from foe at a glance
-      if (modeId !== 'gungame' && modeId !== 'practice' && route.team === this.playerTeam) group.add(makeNameTag(t.name, route.team));
+      if (modeId !== 'gungame' && modeId !== 'practice' && team === this.playerTeam) group.add(makeNameTag(t.name, team));
       this.targets.push(t);
     }
   }
@@ -428,6 +483,73 @@ export class MapManager {
   }
 
   /** Sends a bot along a path (bomb carrier, defuser, guard). */
+  /** Zombie mode: turns a human bot into a zombie where it stands. */
+  infect(t: BotTarget) {
+    const map = this.currentMap;
+    if (!map || t.zombie || t.remoteId) return;
+    const pos = t.group.position.clone(), yaw = t.group.rotation.y;
+    map.group.remove(t.group);
+    const s = createTacticalSoldier('t', 40 + this.targets.indexOf(t));
+    zombify(s);
+    s.root.position.copy(pos);
+    s.root.rotation.y = yaw;
+    map.group.add(s.root);
+    for (const hm of s.hitMeshes) hm.userData.target = t;
+    t.soldier = s;
+    t.group = s.root;
+    t.zombie = true;
+    t.hp = t.maxHp = ZOMBIE[this.difficulty].hp;
+    t.path = null; t.engageT = 0; t.seeTimer = 0; t.burstLeft = 0; t.fireCd = 0.8;
+    // Dead zombies come back at the Terrorist spawn
+    const sp = map.tSpawns[this.targets.indexOf(t) % map.tSpawns.length];
+    t.spawnPos = new THREE.Vector3(sp.x, sp.y, sp.z);
+    t.spawnYaw = sp.yaw;
+  }
+
+  /** Zombie AI: run at the nearest human (straight when in sight, else along the planned path) and bite. */
+  private updateZombie(t: BotTarget, dt: number, time: number, playerPos?: THREE.Vector3) {
+    const s = t.soldier, Z = ZOMBIE[this.difficulty];
+    const me = t.group.position;
+    let prey: BotTarget | null = null, preyPos: THREE.Vector3 | null = null, bd = 1e9;
+    if (playerPos) { bd = Math.hypot(playerPos.x - me.x, playerPos.z - me.z); preyPos = playerPos; }
+    for (const h of this.targets) {
+      if (h.zombie || h.remoteId || h.downTimer > 0) continue;
+      const d = Math.hypot(h.group.position.x - me.x, h.group.position.z - me.z);
+      if (d < bd) { bd = d; prey = h; preyPos = h.group.position; }
+    }
+    let goal: THREE.Vector3 | null = null;
+    if (preyPos && bd < 16) {
+      const eye = this.tmpMuzzle.set(me.x, me.y + 1.4, me.z);
+      if (this.hasLineOfSight(eye, this.tmpTarget.set(preyPos.x, preyPos.y + 1.2, preyPos.z))) goal = preyPos;
+    }
+    if (!goal && t.path) {
+      const wp = t.path[Math.min(t.pathIdx ?? 0, t.path.length - 1)];
+      if (Math.hypot(wp.x - me.x, wp.z - me.z) < 0.5) {
+        if ((t.pathIdx ?? 0) >= t.path.length - 1) t.atGoal = true; else t.pathIdx = (t.pathIdx ?? 0) + 1;
+      }
+      goal = wp;
+    }
+    if (goal && bd > 0.9 && !this.frozen) {
+      const dx = goal.x - me.x, dz = goal.z - me.z, dist = Math.hypot(dx, dz) || 1;
+      const vx = (dx / dist) * Z.speed, vz = (dz / dist) * Z.speed;
+      if (this.botStep(t, vx, vz, dt)) { t.path = null; t.atGoal = true; }
+      s.velocity.set(vx, 0, vz);
+      t.group.rotation.y += this.shortestAngleDiff(t.group.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
+    } else {
+      s.velocity.set(0, 0, 0);
+      if (preyPos) t.group.rotation.y += this.shortestAngleDiff(t.group.rotation.y, Math.atan2(preyPos.x - me.x, preyPos.z - me.z)) * Math.min(1, dt * 8);
+    }
+    s.aimYawOffset = 0;
+    s.aimPitch = 0.25; // arms forward
+    t.fireCd -= dt;
+    if (preyPos && bd < 1.3 && Math.abs(preyPos.y - me.y) < 1.4 && t.fireCd <= 0) {
+      t.fireCd = 0.9;
+      if (prey) { this.infect(prey); this.onInfect?.(prey, t); }
+      else this.onPlayerHit?.(Z.dmg, me.clone(), false, 't', t);
+    }
+    s.update(dt, time);
+  }
+
   setPath(t: BotTarget, path: THREE.Vector3[] | null) {
     t.path = path && path.length ? path : null;
     t.pathIdx = 0;
@@ -494,7 +616,7 @@ export class MapManager {
     target.alertT = 3;
     if (target.hp <= 0) {
       target.hp = 0;
-      target.downTimer = this.noRespawn ? 1e9 : this.currentModeId === 'tdm' || this.currentModeId === 'gungame' ? 2.4 : 4.2;
+      target.downTimer = target.zombie ? 3.5 : this.noRespawn ? 1e9 : this.currentModeId === 'tdm' || this.currentModeId === 'gungame' ? 2.4 : 4.2;
       target.soldier.velocity.set(0, 0, 0);
       target.soldier.triggerDeath(hitDir, headshot);
       return true;
@@ -544,6 +666,11 @@ export class MapManager {
           t.fireCd = 1.6 + Math.random() * 2.0;
           s.respawn();
         }
+        continue;
+      }
+
+      if (t.zombie) {
+        if (menuMode) { s.velocity.set(0, 0, 0); s.update(dt, time); } else this.updateZombie(t, dt, time, playerPos);
         continue;
       }
 

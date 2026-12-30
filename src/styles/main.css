@@ -1852,3 +1852,57 @@ html, body, #app {
 .ha-info em { font-style: normal; font-size: 10px; letter-spacing: 0.08em; color: #cbd5e1; }
 .home-agent.ct .ha-info b { color: #93c5fd; }
 .home-agent.t .ha-info b { color: #fcd34d; }
+
+/* ---------- Weapon skin editor ---------- */
+.skin-editor {
+  position: absolute; inset: 0; z-index: 42;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(6, 10, 16, 0.78);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+.skin-editor.hidden { display: none; }
+.sk-card {
+  width: min(940px, 97vw); max-height: 96vh; display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 12px; border-radius: 12px; color: #e2e8f0;
+  border: 1px solid rgba(246, 185, 76, 0.35);
+  background: linear-gradient(160deg, rgba(20, 26, 38, 0.97), rgba(10, 13, 20, 0.97));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+}
+.sk-head { display: flex; align-items: center; gap: 12px; }
+.sk-head b { font-size: 16px; letter-spacing: 0.16em; color: #f6b94c; }
+.sk-head span { flex: 1; font-size: 12px; color: #94a3b8; letter-spacing: 0.08em; }
+.sk-x { width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06); color: #fff; font-size: 16px; }
+.sk-body { display: flex; gap: 12px; min-height: 0; }
+.sk-left { flex: 1.25; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.sk-view {
+  width: 100%; height: min(38vh, 260px); border-radius: 10px; touch-action: none;
+  background: radial-gradient(ellipse at 50% 60%, rgba(246,185,76,0.16), rgba(0,0,0,0) 65%), linear-gradient(180deg, #1b2230, #0c1018);
+  border: 1px solid rgba(255,255,255,0.08);
+}
+.sk-guns { display: flex; flex-wrap: wrap; gap: 4px; max-height: 24vh; overflow-y: auto; }
+.sk-gun {
+  padding: 5px 8px; border-radius: 6px; font-size: 10px; font-weight: 800; letter-spacing: 0.06em;
+  border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.05); color: #cbd5e1;
+}
+.sk-gun.painted { border-color: rgba(246,185,76,0.55); }
+.sk-gun.on { background: #f6b94c; color: #111; border-color: #f6b94c; }
+.sk-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; max-height: 72vh; }
+.sk-right label { font-size: 10px; font-weight: 800; letter-spacing: 0.14em; color: #94a3b8; margin-top: 4px; }
+.sk-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.sk-sw { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); }
+.sk-sw.on { border-color: #fff; box-shadow: 0 0 0 2px #f6b94c; }
+.sk-chip {
+  padding: 6px 9px; border-radius: 6px; font-size: 10px; font-weight: 800; letter-spacing: 0.06em;
+  border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.05); color: #e2e8f0;
+}
+.sk-chip.on { background: rgba(246,185,76,0.22); border-color: #f6b94c; color: #fff; }
+.sk-st { font-size: 16px; padding: 3px 7px; min-width: 34px; }
+.sk-actions { display: flex; gap: 8px; margin-top: 8px; }
+.sk-reset, .sk-save { flex: 1; padding: 10px; border-radius: 8px; font-weight: 900; letter-spacing: 0.1em; font-size: 12px; }
+.sk-reset { border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); color: #cbd5e1; }
+.sk-save { border: none; background: linear-gradient(180deg, #ffc867, #e8a02c); color: #111; }
+@media (max-height: 430px) {
+  .sk-view { height: 46vh; }
+  .sk-sw { width: 22px; height: 22px; }
+}

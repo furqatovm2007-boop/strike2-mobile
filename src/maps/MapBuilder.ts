@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { PhysicsWorld, type Collider } from '../engine/Physics';
 import { texturedMaterial, type TextureKind, type SkyStyle } from '../textures/ProceduralTextures';
 
-export type MapId = 'dustline' | 'mirage_yard' | 'cargo_aim' | 'bazaar' | 'office' | 'arena' | 'frost' | 'harbor' | 'railyard';
+export type MapId = 'dustline' | 'mirage_yard' | 'cargo_aim' | 'bazaar' | 'office' | 'arena' | 'frost' | 'harbor' | 'railyard'
+  | 'oasis' | 'citadel' | 'valley' | 'downtown';
 
 /** Per-map light and sky. Anything left out keeps the default sunny desert look. */
 export interface Atmosphere {
@@ -11,7 +12,7 @@ export interface Atmosphere {
   hemi?: { sky: number; ground: number; intensity: number };
   exposure?: number;
 }
-export type GameModeId = 'defusal' | 'tdm' | 'gungame' | 'practice';
+export type GameModeId = 'defusal' | 'tdm' | 'gungame' | 'zombie' | 'practice';
 
 export interface SpawnPoint {
   x: number;

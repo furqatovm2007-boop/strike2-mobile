@@ -61,6 +61,7 @@ const AMBIENTCG_TEXTURES = [
   { folder: 'plaster',    id: ['PaintedPlaster001', 'PaintedPlaster017', 'Plaster001'] },
   { folder: 'brick',      id: ['Bricks053', 'Bricks076C', 'Bricks059'] },
   { folder: 'asphalt',    id: ['Asphalt026C', 'Asphalt025C', 'Asphalt031'] },
+  { folder: 'grass',      id: ['Grass001', 'Grass004', 'Grass002'] },
 ];
 
 const LOG_FILE = path.join(ROOT, 'fetch-assets.log');

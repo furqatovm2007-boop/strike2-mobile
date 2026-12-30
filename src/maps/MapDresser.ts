@@ -51,6 +51,10 @@ const BIOME_PALETTE: Record<MapId, {
   frost:       { trim: 0xcbd6e2, pipe: 0x4a5562, windowGlass: 0x1b2c3d, lampColor: 0xcde8ff, lampIntensity: 2.3, shrub: 0xd9e3ee, snow: true },
   harbor:      { trim: 0x8e7c6a, pipe: 0x4e433c, windowGlass: 0x1e2c38, lampColor: 0xffb36b, lampIntensity: 2.6, shrub: 0x56643e },
   railyard:    { trim: 0x5a616e, pipe: 0x393f4a, windowGlass: 0x131d2b, lampColor: 0xffd082, lampIntensity: 3.2, shrub: 0x48523d },
+  oasis:       { trim: 0xc8a878, pipe: 0x5a5550, windowGlass: 0x16222c, lampColor: 0xffd28a, lampIntensity: 2.2, shrub: 0x6b7a3a },
+  citadel:     { trim: 0xc6d0da, pipe: 0x4a5562, windowGlass: 0x1b2c3d, lampColor: 0xe8f0ff, lampIntensity: 2.3, shrub: 0xd9e3ee, snow: true },
+  valley:      { trim: 0x8b7a60, pipe: 0x4f4a44, windowGlass: 0x1a2630, lampColor: 0xffe0a0, lampIntensity: 2.2, shrub: 0x3f6b30 },
+  downtown:    { trim: 0x8a9098, pipe: 0x4c535a, windowGlass: 0x1d2a38, lampColor: 0xffe2b0, lampIntensity: 2.4, shrub: 0x4b6a3e },
 };
 
 function addInstanced(

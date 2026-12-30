@@ -1,3 +1,4 @@
+import { SkinEditor } from './ui/SkinEditor';
 import * as THREE from 'three';
 import './styles/main.css';
 import { Engine } from './engine/Engine';
@@ -73,6 +74,7 @@ function applyLoadout(equipPrimary = true) {
   if (equipPrimary) viewmodel.equip(l.primary, true);
 }
 const loadoutMenu = new LoadoutMenu(uiRoot, currentLoadout());
+const skinEditor = new SkinEditor(uiRoot);
 const buyMenu = new BuyMenu(uiRoot, eco, () => [currentLoadout().primary, currentLoadout().secondary, 'frag', 'flash', 'smoke']);
 
 /** Gives the player what the economy says they own and holds the best gun. */
@@ -171,13 +173,14 @@ function showMatchEnd(winner: 'ct' | 't' | null, score: { ct: number; t: number 
   buyMenu.stop();
   const won = winner === mapMgr.playerTeam;
   const title = winner === null ? 'DRAW' : won ? 'VICTORY' : 'DEFEAT';
-  const unit = activeMode === 'defusal' ? 'ROUNDS' : 'KILLS';
+  const zm = activeMode === 'zombie';
+  const unit = zm ? 'ALIVE' : activeMode === 'defusal' ? 'ROUNDS' : 'KILLS';
   matchEnd.innerHTML = `
     <div class="me-card ${winner === null ? '' : won ? 'win' : 'loss'}">
       <div class="me-title">${title}</div>
-      <div class="me-sub">${winner === 'ct' ? 'COUNTER-TERRORISTS WIN' : winner === 't' ? 'TERRORISTS WIN' : 'TIME IS UP'}</div>
+      <div class="me-sub">${zm ? (won ? 'YOU SURVIVED THE OUTBREAK' : 'THE ZOMBIES TOOK OVER') : winner === 'ct' ? 'COUNTER-TERRORISTS WIN' : winner === 't' ? 'TERRORISTS WIN' : 'TIME IS UP'}</div>
       <div class="me-score"><span class="ct">${score.ct}</span><em>${unit}</em><span class="t">${score.t}</span></div>
-      <div class="me-teams"><span>CT</span><span>T</span></div>
+      <div class="me-teams"><span>${zm ? 'HUMANS' : 'CT'}</span><span>${zm ? 'ZOMBIES' : 'T'}</span></div>
       <div class="me-btns">
         <button type="button" class="me-again">PLAY AGAIN</button>
         <button type="button" class="me-menu">MAIN MENU</button>
@@ -249,6 +252,7 @@ function myAgentVariant(team: 'ct' | 't') {
   return 1000 + ((team === 'ct' ? a.ct : a.t) % AGENTS[team].length);
 }
 online.agents = { ...(Settings.data.agents ?? { ct: 0, t: 0 }) };
+online.skin = Settings.data.skins[currentLoadout().primary];
 function renderHome() {
   const list = AGENTS[showcaseTeam];
   const idx = (Settings.data.agents?.[showcaseTeam] ?? 0) % list.length;
@@ -321,10 +325,19 @@ home.onAgent = dir => {
   placeShowcase();
   renderHome();
 };
+home.onSkins = () => {
+  home.hide();
+  skinEditor.open(() => {
+    viewmodel.rebuildRigs();
+    online.skin = Settings.data.skins[currentLoadout().primary];
+    home.show();
+  }, currentLoadout().primary);
+};
 home.onLoadout = () => {
   home.hide();
   loadoutMenu.open(currentLoadout(), l => {
     Settings.update({ loadout: l });
+    online.skin = Settings.data.skins[l.primary];
     applyLoadout();
     syncWeaponUi();
     renderHome();
@@ -402,6 +415,7 @@ function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
   AudioEngine.playRadio('round_start');
   if (modeId !== 'gungame' && bots) buyMenu.startBuyTime();
   if (bots && (modeId === 'defusal' || modeId === 'tdm')) match.start(modeId, mapMgr.playerTeam, Settings.data.matchMinutes ?? 5);
+  else if (bots && modeId === 'zombie') match.start('zombie', 'ct', Math.min(5, Settings.data.matchMinutes ?? 5));
 }
 
 function offlineDie(headshot: boolean, killerTeam: 'ct' | 't' = 't') {
@@ -411,8 +425,9 @@ function offlineDie(headshot: boolean, killerTeam: 'ct' | 't' = 't') {
   engine.viewScene.visible = false;
   buyMenu.stop();
   match.onKill(mapMgr.playerTeam, killerTeam);
-  const sub = match.noRespawn ? 'Spectating teammates until the next round · tap to switch' : 'Respawning…';
-  lifeDeath.innerHTML = `<div class="og-death-t">YOU WERE KILLED${headshot ? ' · HEADSHOT' : ''}</div><div class="og-death-s">${sub}</div>`;
+  const zm = activeMode === 'zombie';
+  const sub = zm ? 'The zombies got you' : match.noRespawn ? 'Spectating teammates until the next round · tap to switch' : 'Respawning…';
+  lifeDeath.innerHTML = `<div class="og-death-t">${zm ? '☣ YOU WERE INFECTED' : `YOU WERE KILLED${headshot ? ' · HEADSHOT' : ''}`}</div><div class="og-death-s">${sub}</div>`;
   lifeDeath.classList.remove('hidden');
   AudioEngine.playHit(true);
 }
@@ -456,6 +471,10 @@ mapMgr.onPlayerHit = (dmg, from, hs, team, shooter) => {
     hud.pushKill(shooter?.name ?? 'Enemy', team, online.name, mapMgr.playerTeam, botGun(team), hs, true);
     offlineDie(hs, team);
   }
+};
+mapMgr.onInfect = (victim, by) => {
+  hud.pushKill(by.name ?? 'Zombie', 't', victim.name ?? 'Bot', 'ct', 'knife', false, false);
+  hud.announce('☣ INFECTED', `${victim.name ?? 'A teammate'} turned`, true);
 };
 mapMgr.onKill = (victim, killerTeam, killer, hs) => {
   match.onKill(victim.soldier.team, killerTeam);
@@ -582,6 +601,7 @@ menu.onOpenLoadout = () => {
   menu.hide();
   loadoutMenu.open(currentLoadout(), l => {
     Settings.update({ loadout: l });
+    online.skin = Settings.data.skins[l.primary];
     applyLoadout();
     syncWeaponUi();
     menu.show();

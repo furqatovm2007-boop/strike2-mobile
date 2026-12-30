@@ -1,3 +1,4 @@
+import { applySkin } from './Skins';
 import * as THREE from 'three';
 import { WEAPONS, weaponCategory, type WeaponDef, type WeaponId } from './WeaponDefs';
 import { AssetLoader, WEAPON_FP_MODEL_KEY } from '../engine/AssetLoader';
@@ -191,6 +192,7 @@ export class ViewmodelController {
     this.waitingModel = !!key && !AssetLoader.isSettled(key);
     if (this.waitingModel) this.requestModel(id);
     rig.root.visible = !this.waitingModel;
+    applySkin(rig.root, Settings.data.skins[id], !WEAPONS[id].akimbo);
     this.activeId = id;
     this.slotChoices[WEAPONS[id].slot] = id;
     this.currentRig = rig;
@@ -284,6 +286,7 @@ export class ViewmodelController {
       this.onMeleeHit?.(this.def.id, true);
       return;
     }
+    if (this.def.akimbo) return; // no sights with a gun in each hand
     this.scoped = !this.scoped;
   }
 
@@ -372,6 +375,14 @@ export class ViewmodelController {
         this.kickZ = kz * adsKick;
         this.kickPitch = kp * adsKick;
         this.kickRoll = (Math.random() - 0.5) * 0.07 * adsKick;
+        const rg = this.currentRig;
+        if (rg?.alt) {
+          // Akimbo: alternate hands every shot
+          rg.flashMesh.visible = false;
+          [rg.muzzle, rg.alt.muzzle] = [rg.alt.muzzle, rg.muzzle];
+          [rg.flashMesh, rg.alt.flashMesh] = [rg.alt.flashMesh, rg.flashMesh];
+          [rg.ejectPort, rg.alt.ejectPort] = [rg.alt.ejectPort, rg.ejectPort];
+        }
         this.onAnimEvent?.('shoot', def.id, { burstIndex: this.burstIndex - 1, ads: this.adsT > 0.5 });
         this.flashTimer = 0.040;
 
