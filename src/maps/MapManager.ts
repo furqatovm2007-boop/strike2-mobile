@@ -5,6 +5,7 @@ import { makeSkyTexture } from '../textures/ProceduralTextures';
 import { createTacticalSoldier, type HitZone, type TacticalSoldier } from '../characters/ProceduralSoldier';
 import type { BotWaypoint, BuiltMap, GameModeId, MapId, MapMeta, SpawnPoint } from './MapBuilder';
 import { AssetLoader } from '../engine/AssetLoader';
+import { ISLAND_META, POLAR_META, buildIsland, buildPolar } from './PolarIslandMaps';
 import { CANYON_META, NEON_META, buildCanyon, buildNeon } from './NightCanyonMaps';
 import { PORT_META, TERMINAL_META, buildPort, buildTerminal } from './BigMaps';
 import { VILLAGE_META, buildVillage } from './TownMaps';
@@ -61,6 +62,8 @@ export const GAME_MODES: GameModeMeta[] = [
 
 /** Per-map HDRI IBL + filmic color-grade profiles. */
 const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; grade: ColorGradePreset }> = {
+  polar: { hdri: 'aurora', envIntensity: 0.8, grade: { tint: [0.98, 1.0, 1.02], contrast: 1.04, saturation: 0.98, vignette: 0.1, bloomScale: 0.95 } },
+  island: { hdri: 'day', envIntensity: 1.0, grade: { tint: [1.01, 1.0, 0.98], contrast: 1.03, saturation: 1.07, vignette: 0.07, bloomScale: 0.65 } },
   neon: { hdri: 'night', envIntensity: 1.0, grade: { tint: [0.98, 0.99, 1.04], contrast: 1.04, saturation: 1.12, vignette: 0.12, bloomScale: 1.25 } },
   canyon: { hdri: 'day', envIntensity: 0.95, grade: { tint: [1.03, 1.0, 0.96], contrast: 1.04, saturation: 1.06, vignette: 0.08, bloomScale: 0.65 } },
   port: { hdri: 'sunset', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.98], contrast: 1.03, saturation: 1.04, vignette: 0.08, bloomScale: 0.75 } },
@@ -75,6 +78,8 @@ const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; g
 
 export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
   switch (mapId) {
+    case 'polar': return buildPolar(physics);
+    case 'island': return buildIsland(physics);
     case 'neon': return buildNeon(physics);
     case 'canyon': return buildCanyon(physics);
     case 'terminal': return buildTerminal(physics);
@@ -89,6 +94,8 @@ export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
 }
 
 export const MAP_METAS: MapMeta[] = [
+  POLAR_META,
+  ISLAND_META,
   NEON_META,
   CANYON_META,
   PORT_META,

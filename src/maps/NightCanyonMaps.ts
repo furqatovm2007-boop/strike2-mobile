@@ -1,9 +1,8 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { texturedMaterial } from '../textures/ProceduralTextures';
 import type { PhysicsWorld } from '../engine/Physics';
 import { build, C, car, glow, glowTexture, L, lamp, mat, metaFor, sp, W, type MapSpec, type Solid } from './NewMaps';
-import { add, at, bar, cube, isTex, paint, patrol, row, sign, slab, solid, strip, wx, wz } from './BigKit';
+import { add, at, bar, cube, isTex, paint, patrol, rockWorld, row, sign, slab, solid, strip, wx, wz } from './BigKit';
 import { CANYON_ROUTES, NEON_ROUTES } from './BigRoutes';
 
 /** Two more big 8v8 maps of invented places: a rainy city at night and a red-rock mining canyon. */
@@ -243,36 +242,13 @@ const CANYON: MapSpec = {
     const sand = texturedMaterial('sandFloor', 120, 116, 4, { color: 0xe39a74 });
     b.group.children.forEach(o => { const m = o as THREE.Mesh; if (m.isMesh && isTex(m, 'sandFloor')) m.material = sand; });
     // Every sandstone block becomes layered rock. Points move with their place in the world, so faces stay joined.
-    const skin = texturedMaterial('sandFloor', 1, 1, 1, { vertexColors: true, flatShading: true, color: 0xffffff }); skin.normalMap = null;
-    const layers = [0xa8482c, 0xc4633a, 0xb5502f, 0xd98a58, 0xa3422a, 0xcf7446, 0xe2a578, 0xb0502f].map(c => new THREE.Color(c));
-    const tiles = new Map<string, THREE.BufferGeometry[]>(), col = new THREE.Color();
-    const rocky = (x: number, y: number, z: number, w: number, h: number, d: number, amp: number, step = 1.5) => {
-      const seg = (v: number) => Math.max(1, Math.min(40, Math.round(v / step)));
-      const g = new THREE.BoxGeometry(w, h, d, seg(w), seg(h), seg(d)).toNonIndexed(), p = g.attributes.position, uv = g.attributes.uv, c = new Float32Array(p.count * 3), flatTop = y + h / 2;
-      const nrm = g.attributes.normal.clone();
-      for (let i = 0; i < p.count; i++) {
-        const X = p.getX(i) + x, Y = p.getY(i) + y, Z = p.getZ(i) + z;
-        const ledge = Math.sin(Y * 2.1 + Math.sin(X * 0.13 + Z * 0.11) * 1.5) * 0.35, n = Math.sin(X * 0.71 + Z * 0.37 + Y * 0.33) * 0.6 + Math.sin(X * 1.63 - Z * 1.31 + Y * 0.9) * 0.4;
-        const out = amp * (0.25 + 0.45 * n + ledge), edge = amp > 0.5 ? 1 : 0.6;
-        const sx = Math.abs(p.getX(i)) > w / 2 - 0.01 ? Math.sign(p.getX(i)) : 0, sz = Math.abs(p.getZ(i)) > d / 2 - 0.01 ? Math.sign(p.getZ(i)) : 0;
-        const ny = Y > flatTop - 0.01 && amp > 0.45 ? Y + n * amp * 1.4 : Y;
-        uv.setXY(i, Math.abs(nrm.getY(i)) > 0.5 ? X / 3.5 : (X + Z) / 3.5, Math.abs(nrm.getY(i)) > 0.5 ? Z / 3.5 : Y / 3.5);
-        p.setXYZ(i, X + sx * out * edge, ny, Z + sz * out * edge);
-        const band = (Y + Math.sin(X * 0.09) * 0.5 + Math.sin(Z * 0.12) * 0.5 + 40) / 1.15, k = Math.floor(band), f = Math.min(1, (band - k) * 4);
-        col.copy(layers[k % 8]).lerp(layers[(k + 1) % 8], f); if (Math.abs(nrm.getY(i)) > 0.5) col.lerp(layers[3], 0.55); { const q = (col.r + col.g + col.b) / 3; col.lerp(new THREE.Color(q, q, q), 0.16); } col.multiplyScalar(1.5); c.set([col.r, col.g, col.b], i * 3);
-      }
-      g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals();
-      const key = Math.floor(x / 60) + '|' + Math.floor(z / 60) + (Math.abs(x) > 62 || Math.abs(z) > 60 ? 'far' : ''); const l = tiles.get(key); if (l) l.push(g); else tiles.set(key, [g]);
-    };
-    for (const o of [...b.group.children] as THREE.Mesh[]) if (o.isMesh && o.geometry instanceof THREE.BoxGeometry && isTex(o, 'sandstone')) {
-      const { width: w, height: h, depth: d } = o.geometry.parameters; b.group.remove(o);
-      const step = w < 1 || d < 1 || h < 1 && w < 4; rocky(o.position.x, o.position.y, o.position.z, w, h, d, step ? 0.05 : Math.max(w, d) > 100 ? 0.9 : Math.min(w, h, d) < 2 ? 0.16 : 0.4, Math.max(w, d) > 100 ? 3 : 1.5);
-    }
+    const { rocky, blocks, finish } = rockWorld(b, 'sandFloor', [0xa8482c, 0xc4633a, 0xb5502f, 0xd98a58, 0xa3422a, 0xcf7446, 0xe2a578, 0xb0502f], 0xd98a58, 1.5);
+    blocks();
     // Cliffs and buttes beyond the edge
     let s = 9; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < 26; i++) { const side = i % 4, t = -62 + Math.floor(i / 4) * 21 + rnd() * 6, h = 15 + rnd() * 15, k = 72 + rnd() * 5, w = 20 + rnd() * 6; rocky(side < 2 ? (side ? k : -k) : t, h / 2 - 1, side < 2 ? t : (side === 2 ? k : -k), side < 2 ? 18 : w, h, side < 2 ? w : 18, 1.7, 3.4); }
     for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2 + 0.3, h = 34 + rnd() * 26, w = 22 + rnd() * 20; rocky(Math.cos(a) * 160, h / 2 - 2, Math.sin(a) * 160, w, h, w * 0.8, 3, 7); }
-    for (const [k, l] of tiles) { const m = add(b, mergeGeometries(l)!, skin, 0, 0, 0, !k.endsWith('far')); m.userData.s2SkipMerge = true; }
+    finish();
     const plain = add(b, new THREE.RingGeometry(58, 320, 40), mat(0xb9673f, { roughness: 1 }), 0, -0.12, 0, false); plain.rotation.x = -Math.PI / 2;
     // Rope bridge: planks, sagging hand ropes, posts and hangers
     for (let x = -8; x <= 8; x += 0.42) cube(b, 0.36, 0.07, 2.7, Math.round(x * 10) % 3 ? timber : pale, x, MESA + 0.03 + Math.sin(x * 9) * 0.01, Math.sin(x * 5) * 0.04);

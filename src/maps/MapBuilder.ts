@@ -3,7 +3,7 @@ import { PhysicsWorld, type Collider } from '../engine/Physics';
 import type { WeaponId } from '../weapons/WeaponDefs';
 import { texturedMaterial, type TextureKind, type SkyStyle } from '../textures/ProceduralTextures';
 
-export type MapId = 'neon' | 'canyon' | 'port' | 'terminal' | 'village' | 'silk' | 'dam' | 'lodge' | 'aqua' | 'duel_deck';
+export type MapId = 'polar' | 'island' | 'neon' | 'canyon' | 'port' | 'terminal' | 'village' | 'silk' | 'dam' | 'lodge' | 'aqua' | 'duel_deck';
 
 /** Per-map light and sky. Anything left out keeps the default sunny desert look. */
 export interface Atmosphere {
