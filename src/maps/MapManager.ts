@@ -1,4 +1,4 @@
-import { buildBazaar, buildOffice, buildArena, BAZAAR_META, OFFICE_META, ARENA_META } from './NewMaps';
+import { buildBazaar, buildOffice, buildArena, buildFrost, buildHarbor, buildRailyard, BAZAAR_META, OFFICE_META, ARENA_META, FROST_META, HARBOR_META, RAILYARD_META } from './NewMaps';
 import * as THREE from 'three';
 import { Engine } from '../engine/Engine';
 import { PhysicsWorld } from '../engine/Physics';
@@ -43,6 +43,20 @@ export const GAME_MODES: GameModeMeta[] = [
   },
 ];
 
+export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
+  switch (mapId) {
+    case 'mirage_yard': return buildMirageYard(physics);
+    case 'cargo_aim': return buildCargoAim(physics);
+    case 'bazaar': return buildBazaar(physics);
+    case 'office': return buildOffice(physics);
+    case 'arena': return buildArena(physics);
+    case 'frost': return buildFrost(physics);
+    case 'harbor': return buildHarbor(physics);
+    case 'railyard': return buildRailyard(physics);
+    default: return buildDustline(physics);
+  }
+}
+
 export const MAP_METAS: MapMeta[] = [
   DUSTLINE_META,
   MIRAGE_YARD_META,
@@ -50,6 +64,9 @@ export const MAP_METAS: MapMeta[] = [
   BAZAAR_META,
   OFFICE_META,
   ARENA_META,
+  FROST_META,
+  HARBOR_META,
+  RAILYARD_META,
 ];
 
 export interface BotTarget {
@@ -76,6 +93,8 @@ export interface BotTarget {
   path?: THREE.Vector3[] | null;
   /** Seconds left standing still to fight a target the bot can see. */
   engageT?: number;
+  engageRun?: number;
+  engageCool?: number;
   relYawRaw?: number;
   /** Seconds the bot stays alert after being hit (sees all around). */
   alertT?: number;
@@ -156,13 +175,7 @@ export class MapManager {
     this.physics.clear();
 
     // Build selected map
-    let built: BuiltMap;
-    if (mapId === 'mirage_yard') built = buildMirageYard(this.physics);
-    else if (mapId === 'cargo_aim') built = buildCargoAim(this.physics);
-    else if (mapId === 'bazaar') built = buildBazaar(this.physics);
-    else if (mapId === 'office') built = buildOffice(this.physics);
-    else if (mapId === 'arena') built = buildArena(this.physics);
-    else built = buildDustline(this.physics);
+    const built = buildMapById(mapId, this.physics);
 
     this.currentMap = built;
     this.currentMapId = mapId;
@@ -179,6 +192,7 @@ export class MapManager {
     );
     this.engine.sun.target.updateMatrixWorld();
     this.engine.scene.fog = new THREE.FogExp2(m.fogColor, m.fogDensity);
+    this.applyAtmosphere(m.atmo);
 
     // Spawn articulated bots tuned to mode
     if (bots) this.spawnBotsForMode(built, modeId);
@@ -188,6 +202,20 @@ export class MapManager {
       ? built.dmSpawns[0]
       : (this.playerTeam === 't' ? built.tSpawns[0] : built.ctSpawns[0]);
     return { ...spawn };
+  }
+
+  private applyAtmosphere(a: MapMeta['atmo']) {
+    const e = this.engine;
+    e.scene.background = makeSkyTexture(a?.sky);
+    e.sun.color.setHex(a?.sun?.color ?? 0xfff0d4);
+    e.sun.intensity = a?.sun?.intensity ?? 2.85;
+    const sp = a?.sun?.pos ?? [32, 54, 24];
+    const t = e.sun.target.position;
+    e.sun.position.set(t.x + sp[0], sp[1], t.z + sp[2]);
+    e.hemi.color.setHex(a?.hemi?.sky ?? 0xbcdbff);
+    e.hemi.groundColor.setHex(a?.hemi?.ground ?? 0x9e774d);
+    e.hemi.intensity = a?.hemi?.intensity ?? 0.78;
+    e.renderer.toneMappingExposure = a?.exposure ?? 1.1;
   }
 
   respawnAllBots() {
@@ -392,6 +420,7 @@ export class MapManager {
   sightBlocker: ((from: THREE.Vector3, to: THREE.Vector3) => boolean) | null = null;
 
   update(dt: number, time: number, playerPos?: THREE.Vector3, menuMode = false) {
+    this.currentMap?.tick?.(dt, time, this.engine.camera.position);
     for (const t of this.targets) {
       const s = t.soldier;
       if (t.remoteId) {
@@ -529,7 +558,13 @@ export class MapManager {
       if (t.alertT) t.alertT = Math.max(0, t.alertT - dt);
       const visible = !!aimTarget && inView && bestDist < D.range && this.currentModeId !== 'practice' && this.hasLineOfSight(myEye, aimTarget);
       t.seeTimer = visible ? (t.seeTimer ?? 0) + dt : 0;
-      if (visible && !this.frozen) t.engageT = 0.7;
+      // Stand and fight for a few seconds at a time; bots on an objective path (bomb, defuse) keep moving
+      t.engageCool = Math.max(0, (t.engageCool ?? 0) - dt);
+      if (visible && !this.frozen && !t.path && t.engageCool <= 0) {
+        t.engageT = 0.7;
+        t.engageRun = (t.engageRun ?? 0) + dt;
+        if (t.engageRun > 3) { t.engageRun = 0; t.engageT = 0; t.engageCool = 2.5; }
+      } else if (!visible) t.engageRun = 0;
       t.fireCd -= dt;
       // Only shoots once the body actually faces the target
       if (visible && aimTarget && t.fireCd <= 0 && t.seeTimer >= D.react && !this.frozen && (t.facing ?? 0) < 0.3) {

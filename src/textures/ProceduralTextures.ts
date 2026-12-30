@@ -9,7 +9,8 @@ import * as THREE from 'three';
 
 export type TextureKind =
   | 'sandstone' | 'concrete' | 'crate' | 'containerRed' | 'containerBlue'
-  | 'containerGreen' | 'brick' | 'metal' | 'sandFloor' | 'tiles' | 'plaster';
+  | 'containerGreen' | 'brick' | 'metal' | 'sandFloor' | 'tiles' | 'plaster'
+  | 'snow' | 'asphalt' | 'planks';
 
 interface PBRTextureSet {
   map: THREE.CanvasTexture;
@@ -68,6 +69,9 @@ const SURFACE_PBR: Record<TextureKind, { strength: number; roughMin: number; rou
   containerGreen: { strength: 4.0, roughMin: 0.30, roughMax: 0.74, metalness: 0.62, envIntensity: 1.15 },
   metal:          { strength: 3.0, roughMin: 0.24, roughMax: 0.62, metalness: 0.78, envIntensity: 1.30 },
   tiles:          { strength: 2.8, roughMin: 0.38, roughMax: 0.78, metalness: 0.08, envIntensity: 0.75 },
+  snow:           { strength: 1.6, roughMin: 0.55, roughMax: 0.92, metalness: 0.0, envIntensity: 0.6 },
+  asphalt:        { strength: 2.4, roughMin: 0.70, roughMax: 0.97, metalness: 0.02, envIntensity: 0.4 },
+  planks:         { strength: 3.4, roughMin: 0.60, roughMax: 0.92, metalness: 0.02, envIntensity: 0.45 },
 };
 
 /**
@@ -75,6 +79,75 @@ const SURFACE_PBR: Record<TextureKind, { strength: number; roughMin: number; rou
  * so Sobel normals reflect real structural geometry rather than paint brightness alone.
  */
 const generators: Record<TextureKind, (g: CanvasRenderingContext2D, hg: CanvasRenderingContext2D, s: number, r: () => number) => void> = {
+  snow(g, hg, s, r) {
+    g.fillStyle = '#e9eff6'; g.fillRect(0, 0, s, s);
+    hg.fillStyle = '#9a9a9a'; hg.fillRect(0, 0, s, s);
+    blotches(g, s, r, 30, 'rgba(178,198,222,0.32)', s * 0.16);
+    blotches(g, s, r, 22, 'rgba(255,255,255,0.55)', s * 0.12);
+    blotches(hg, s, r, 40, 'rgba(220,220,220,0.4)', s * 0.14);
+    blotches(hg, s, r, 26, 'rgba(60,60,60,0.25)', s * 0.1);
+    // Boot prints / tyre scuffs
+    for (let i = 0; i < 18; i++) {
+      const x = r() * s, y = r() * s;
+      g.fillStyle = 'rgba(150,170,196,0.35)';
+      g.beginPath(); g.ellipse(x, y, 4, 8, r() * 3, 0, Math.PI * 2); g.fill();
+      hg.fillStyle = 'rgba(40,40,40,0.5)';
+      hg.beginPath(); hg.ellipse(x, y, 4, 8, r() * 3, 0, Math.PI * 2); hg.fill();
+    }
+    grain(g, s, r, 7000, 0.05);
+    grain(hg, s, r, 9000, 0.2);
+  },
+
+  asphalt(g, hg, s, r) {
+    g.fillStyle = '#3b3e42'; g.fillRect(0, 0, s, s);
+    hg.fillStyle = '#909090'; hg.fillRect(0, 0, s, s);
+    blotches(g, s, r, 26, 'rgba(20,22,24,0.35)', s * 0.18);
+    blotches(g, s, r, 18, 'rgba(110,112,108,0.22)', s * 0.12);
+    // Cracks
+    g.strokeStyle = 'rgba(14,15,16,0.7)'; hg.strokeStyle = '#202020';
+    for (let i = 0; i < 5; i++) {
+      let x = r() * s, y = r() * s;
+      g.lineWidth = hg.lineWidth = 1.4;
+      g.beginPath(); hg.beginPath(); g.moveTo(x, y); hg.moveTo(x, y);
+      for (let k = 0; k < 7; k++) { x += (r() - 0.5) * 30; y += (r() - 0.5) * 30; g.lineTo(x, y); hg.lineTo(x, y); }
+      g.stroke(); hg.stroke();
+    }
+    // Faded yellow road marking
+    g.fillStyle = 'rgba(214,170,48,0.3)'; g.fillRect(s * 0.47, 0, s * 0.06, s * 0.42);
+    g.fillRect(s * 0.47, s * 0.58, s * 0.06, s * 0.42);
+    for (let i = 0; i < 9000; i++) {
+      const v = 40 + r() * 90;
+      g.fillStyle = `rgba(${v},${v},${v},0.28)`; g.fillRect(r() * s, r() * s, 1.3, 1.3);
+    }
+    grain(hg, s, r, 12000, 0.3);
+  },
+
+  planks(g, hg, s, r) {
+    const rows = 6, bh = s / rows;
+    for (let y = 0; y < rows; y++) {
+      const l = 30 + r() * 10;
+      g.fillStyle = `hsl(${24 + r() * 6}, ${34 + r() * 10}%, ${l}%)`;
+      g.fillRect(0, y * bh, s, bh);
+      hg.fillStyle = '#b0b0b0'; hg.fillRect(0, y * bh, s, bh);
+      // grain lines
+      for (let k = 0; k < 12; k++) {
+        const yy = y * bh + r() * bh;
+        g.strokeStyle = `rgba(40,22,10,${0.15 + r() * 0.2})`; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(0, yy); g.bezierCurveTo(s * 0.3, yy + (r() - 0.5) * 6, s * 0.7, yy + (r() - 0.5) * 6, s, yy); g.stroke();
+      }
+      // gap + nails
+      g.fillStyle = 'rgba(16,9,4,0.85)'; g.fillRect(0, y * bh, s, 2.5);
+      hg.fillStyle = '#1a1a1a'; hg.fillRect(0, y * bh, s, 3);
+      const cut = r() * s;
+      g.fillRect(cut, y * bh, 2, bh); hg.fillRect(cut, y * bh, 2, bh);
+      for (const nx of [cut + 8, cut - 10]) {
+        g.fillStyle = 'rgba(70,70,74,0.9)'; g.fillRect(nx, y * bh + 6, 3, 3); g.fillRect(nx, y * bh + bh - 9, 3, 3);
+      }
+    }
+    grain(g, s, r, 5000, 0.08);
+    grain(hg, s, r, 6000, 0.14);
+  },
+
   sandstone(g, hg, s, r) {
     g.fillStyle = '#8b6f4a'; g.fillRect(0, 0, s, s);
     hg.fillStyle = '#262626'; hg.fillRect(0, 0, s, s); // recessed mortar
@@ -498,39 +571,61 @@ export function texturedMaterial(
 }
 
 /** High-resolution atmospheric sky dome texture. */
-export function makeSkyTexture(): THREE.CanvasTexture {
+/** Sky look for one map: gradient stops (top → bottom), sun glow, cloud tint and count, optional stars. */
+export interface SkyStyle {
+  stops: [number, string][];
+  sun?: { x: number; y: number; r: number; color: string };
+  clouds?: { n: number; color: string };
+  stars?: number;
+}
+const DEFAULT_SKY: SkyStyle = {
+  stops: [[0, '#1e579c'], [0.28, '#4e8fd1'], [0.47, '#b5d6ef'], [0.51, '#ead5b3'], [0.62, '#c8a578'], [1, '#8d6b45']],
+  sun: { x: 355, y: 145, r: 95, color: '255, 240, 210' },
+  clouds: { n: 28, color: '255,252,246' },
+};
+const skyCache = new Map<string, THREE.CanvasTexture>();
+
+export function makeSkyTexture(style: SkyStyle = DEFAULT_SKY): THREE.CanvasTexture {
+  const key = JSON.stringify(style);
+  const hit = skyCache.get(key);
+  if (hit) return hit;
   const { c, g } = makeCanvas(512);
   const grd = g.createLinearGradient(0, 0, 0, 512);
-  grd.addColorStop(0.00, '#1e579c');
-  grd.addColorStop(0.28, '#4e8fd1');
-  grd.addColorStop(0.47, '#b5d6ef');
-  grd.addColorStop(0.51, '#ead5b3');
-  grd.addColorStop(0.62, '#c8a578');
-  grd.addColorStop(1.00, '#8d6b45');
+  for (const [o, col] of style.stops) grd.addColorStop(o, col);
   g.fillStyle = grd;
   g.fillRect(0, 0, 512, 512);
-
-  // Warm sun halo near azimuth matching DirectionalLight (32, 54, 24)
-  const sunGrd = g.createRadialGradient(355, 145, 2, 355, 145, 95);
-  sunGrd.addColorStop(0, 'rgba(255, 250, 232, 0.98)');
-  sunGrd.addColorStop(0.18, 'rgba(255, 232, 185, 0.65)');
-  sunGrd.addColorStop(1, 'rgba(255, 220, 165, 0)');
-  g.fillStyle = sunGrd;
-  g.fillRect(250, 40, 210, 210);
-
-  // Soft desert alto-cumulus clouds
   const r = rng(777);
-  for (let i = 0; i < 28; i++) {
+
+  if (style.stars) {
+    for (let i = 0; i < style.stars; i++) {
+      const a = 0.3 + r() * 0.7;
+      g.fillStyle = `rgba(255,255,255,${a})`;
+      g.fillRect(r() * 512, r() * 220, r() < 0.1 ? 2 : 1, r() < 0.1 ? 2 : 1);
+    }
+  }
+  if (style.sun) {
+    const { x, y, r: sr, color } = style.sun;
+    const sunGrd = g.createRadialGradient(x, y, 2, x, y, sr);
+    sunGrd.addColorStop(0, `rgba(${color}, 0.98)`);
+    sunGrd.addColorStop(0.18, `rgba(${color}, 0.6)`);
+    sunGrd.addColorStop(1, `rgba(${color}, 0)`);
+    g.fillStyle = sunGrd;
+    g.fillRect(x - sr, y - sr, sr * 2, sr * 2);
+  }
+
+  const cl = style.clouds ?? { n: 0, color: '255,255,255' };
+  for (let i = 0; i < cl.n; i++) {
     const x = r() * 512, y = 75 + r() * 140, rad = 28 + r() * 44;
     const grdC = g.createRadialGradient(x, y, 0, x, y, rad);
-    grdC.addColorStop(0, 'rgba(255,252,246,0.42)');
-    grdC.addColorStop(1, 'rgba(255,252,246,0)');
+    grdC.addColorStop(0, `rgba(${cl.color},0.42)`);
+    grdC.addColorStop(1, `rgba(${cl.color},0)`);
     g.fillStyle = grdC;
     g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.mapping = THREE.EquirectangularReflectionMapping;
   tex.colorSpace = THREE.SRGBColorSpace;
+  skyCache.set(key, tex);
   return tex;
 }
 

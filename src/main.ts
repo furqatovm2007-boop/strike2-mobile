@@ -15,6 +15,7 @@ import { AudioEngine } from './audio/AudioEngine';
 import { GAME_MODES, MapManager } from './maps/MapManager';
 import type { GameModeId, MapId } from './maps/MapBuilder';
 import { Hud, type RadarBlip } from './ui/Hud';
+import { mapThumb } from './ui/MapThumbs';
 import { MainMenu } from './ui/MainMenu';
 import { PauseMenu } from './ui/PauseMenu';
 import { SettingsMenu } from './ui/SettingsMenu';
@@ -534,6 +535,7 @@ AssetLoader.preloadAll((done, total) => home.setProgress(total ? done / total : 
 });
 
 // Lobby menu callbacks
+menu.thumbs = id => mapThumb(engine.renderer, engine.envMap, id);
 menu.onPreviewMap = mapId => {
   effects.clear();
   const spawn = mapMgr.loadMap(mapId, activeMode);

@@ -88,10 +88,10 @@ export function buildCargoAim(physics: PhysicsWorld): BuiltMap {
   }
 
   // Smooth stair ramps at both North & South ends of both catwalks
-  b.stairs(-19.5, -13.0, '-z', 4.6, 8.0, 0, 2.4, 'metal', 'metal', true);
-  b.stairs(-19.5, 13.0, '+z', 4.6, 8.0, 0, 2.4, 'metal', 'metal', true);
-  b.stairs(19.5, -13.0, '-z', 4.6, 8.0, 0, 2.4, 'metal', 'metal', true);
-  b.stairs(19.5, 13.0, '+z', 4.6, 8.0, 0, 2.4, 'metal', 'metal', true);
+  b.stairs(-19.5, -20.0, '+z', 4.6, 8.0, 0, 2.4, 'metal', 'metal', true);
+  b.stairs(-19.5, 20.0, '-z', 4.6, 8.0, 0, 2.4, 'metal', 'metal', true);
+  b.stairs(19.5, -20.0, '+z', 4.6, 8.0, 0, 2.4, 'metal', 'metal', true);
+  b.stairs(19.5, 20.0, '-z', 4.6, 8.0, 0, 2.4, 'metal', 'metal', true);
 
   // Catwalk waist cover railings overlooking center yard
   b.block(-16.75, 2.95, 7.5, 0.4, 1.1, 7.0, 'metal', 'metal', 'cover');
@@ -152,6 +152,13 @@ export function buildCargoAim(physics: PhysicsWorld): BuiltMap {
     ctSpawns,
     tSpawns,
     dmSpawns,
+    // Walkable links from the yard round to the catwalk stairs (bomb carriers / defusers)
+    navPaths: [
+      [[-6, 14], [-12, 22.5], [-19.5, 22.5], [-19.5, 19], [-19.5, 12], [-19.5, 4], [-19.5, 0]],
+      [[6, 14], [12, 22.5], [19.5, 22.5], [19.5, 19], [19.5, 12], [19.5, 4], [19.5, 0]],
+      [[-5.5, -16], [-12, -22.5], [-19.5, -22.5], [-19.5, -19], [-19.5, -12], [-19.5, -4], [-19.5, 0]],
+      [[5.5, -16], [12, -22.5], [19.5, -22.5], [19.5, -19], [19.5, -12], [19.5, -4], [19.5, 0]],
+    ].map(pl => pl.map(([x, z]) => ({ x, z }))),
     sites: [
       { id: 'A', x: -19.5, y: 2.4, z: 0, radius: 3.6 },
       { id: 'B', x: 19.5, y: 2.4, z: 0, radius: 3.6 },

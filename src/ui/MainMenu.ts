@@ -11,6 +11,8 @@ import { Settings } from '../engine/Settings';
  * - Clicking a map immediately swaps the live 3D background scene
  * - Compact landscape layout tailored for 844×390 phones with zero clipping/scrolling
  */
+const NEW_MAPS: MapId[] = ['frost', 'harbor', 'railyard'];
+
 export class MainMenu {
   readonly root: HTMLDivElement;
   private selectedMode: GameModeId = 'defusal';
@@ -18,6 +20,8 @@ export class MainMenu {
   private summaryEl: HTMLDivElement;
 
   onPreviewMap: ((mapId: MapId) => void) | null = null;
+  /** Supplies a rendered picture of a map for its card. */
+  thumbs: ((mapId: MapId) => Promise<string>) | null = null;
   onStartMatch: ((modeId: GameModeId, mapId: MapId) => void) | null = null;
   onOpenSettings: (() => void) | null = null;
   onOpenLoadout: (() => void) | null = null;
@@ -39,10 +43,12 @@ export class MainMenu {
     `).join('');
 
     const mapHtml = MAP_METAS.map(mp => `
-      <button class="mm-map-card ${mp.id === this.selectedMap ? 'active' : ''}" data-map="${mp.id}">
+      <button class="mm-map-card ${mp.id === this.selectedMap ? 'active' : ''}" data-map="${mp.id}" style="--acc:${mp.accent ?? '#f6b94c'}">
         <div class="mm-preview-wrap">
+          <img class="mm-thumb" alt="" data-thumb="${mp.id}">
           <canvas class="mm-preview-canvas" width="200" height="148" data-preview="${mp.id}"></canvas>
           <span class="mm-map-theme">${mp.theme}</span>
+          ${NEW_MAPS.includes(mp.id) ? '<span class="mm-map-new">NEW</span>' : ''}
         </div>
         <div class="mm-map-info">
           <div class="mm-map-name">${mp.name}</div>
@@ -126,6 +132,7 @@ export class MainMenu {
     for (const mp of MAP_METAS) {
       const c = this.root.querySelector(`canvas[data-preview="${mp.id}"]`) as HTMLCanvasElement | null;
       if (c) drawMapPreview(c, mp);
+
     }
 
     // Bind mode cards
@@ -203,6 +210,21 @@ export class MainMenu {
 
   show() {
     this.root.classList.remove('hidden');
+    this.loadThumbs();
+  }
+
+  private thumbsLoaded = false;
+  private loadThumbs() {
+    if (this.thumbsLoaded || !this.thumbs) return;
+    this.thumbsLoaded = true;
+    for (const mp of MAP_METAS) {
+      const img = this.root.querySelector(`img[data-thumb="${mp.id}"]`) as HTMLImageElement | null;
+      this.thumbs(mp.id).then(url => {
+        if (!img) return;
+        img.onload = () => img.parentElement?.classList.add('has-thumb');
+        img.src = url;
+      }).catch(() => { this.thumbsLoaded = false; });
+    }
   }
 
   hide() {

@@ -753,7 +753,7 @@ html, body, #app {
 }
 .mm-map-card:hover { background: rgba(25, 34, 48, 0.95); }
 .mm-map-card.active {
-  border-color: #f6b94c;
+  border-color: var(--acc, #f6b94c);
   background: linear-gradient(180deg, rgba(246, 185, 76, 0.16), rgba(17, 24, 34, 0.96));
   box-shadow: 0 0 0 1px rgba(246, 185, 76, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35);
 }
@@ -769,7 +769,20 @@ html, body, #app {
   width: 100%;
   height: 126px;
   object-fit: cover;
+  transition: all .35s ease;
 }
+.mm-thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .45s ease, transform .4s ease; }
+.mm-preview-wrap.has-thumb .mm-thumb { opacity: 1; }
+.mm-preview-wrap::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,0) 45%, rgba(6,10,16,0.75)); }
+/* Once the picture is in, the blueprint shrinks into a corner minimap */
+.mm-preview-wrap.has-thumb .mm-preview-canvas { position: absolute; right: 5px; bottom: 5px; width: 22%; height: auto; aspect-ratio: 200 / 148; z-index: 2; border-radius: 3px; border: 1px solid rgba(255,255,255,0.25); box-shadow: 0 2px 8px rgba(0,0,0,0.5); opacity: 0.92; }
+.mm-preview-wrap.has-thumb { height: 126px; }
+.mm-map-card:hover .mm-thumb, .mm-map-card.active .mm-thumb { transform: scale(1.06); }
+.mm-map-new { position: absolute; left: 5px; bottom: 5px; z-index: 3; font-size: 8px; font-weight: 900; letter-spacing: .12em; padding: 2px 6px; border-radius: 3px; color: #10151c; background: linear-gradient(90deg, #ffd166, #ff9f43); box-shadow: 0 0 10px rgba(255,170,60,0.6); }
+.mm-map-theme { z-index: 3; }
+.mm-map-card { position: relative; overflow: hidden; }
+.mm-map-card::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--acc, #f6b94c); opacity: .55; }
+.mm-map-card.active::before { opacity: 1; box-shadow: 0 0 12px var(--acc, #f6b94c); }
 .mm-map-theme {
   position: absolute;
   left: 4px;

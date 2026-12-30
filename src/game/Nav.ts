@@ -15,8 +15,21 @@ export class NavGraph {
     const all = [...routes.map(r => ({ pts: r.waypoints, loop: true })), ...extra.map(e => ({ pts: e, loop: false }))];
     for (const r of all) {
       const base = this.nodes.length;
+      // Heights follow the walk from the previous waypoint, so a point under a bridge stays on the ground
+      let prev: THREE.Vector3 | null = null;
       r.pts.forEach(w => {
-        this.nodes.push(new THREE.Vector3(w.x, physics.getGroundY(w.x, w.z, 10), w.z));
+        let y: number;
+        if (!prev) y = physics.getGroundY(w.x, w.z, 10);
+        else {
+          y = prev.y;
+          const d = Math.hypot(w.x - prev.x, w.z - prev.z), steps = Math.max(1, Math.ceil(d / 0.4));
+          for (let i = 1; i <= steps; i++) {
+            const f = i / steps;
+            y = physics.getGroundY(prev.x + (w.x - prev.x) * f, prev.z + (w.z - prev.z) * f, y + 0.8);
+          }
+        }
+        prev = new THREE.Vector3(w.x, y, w.z);
+        this.nodes.push(prev);
         this.links.push([]);
       });
       const n = r.pts.length;
@@ -64,8 +77,9 @@ export class NavGraph {
       if (d < bd && this.clear(p, this.nodes[i])) { bd = d; best = i; }
     }
     if (best < 0) {
+      // Nothing in plain sight: take the closest node on the same floor (never one on a catwalk above us)
       for (let i = 0; i < this.nodes.length; i++) {
-        const d = this.nodes[i].distanceTo(p);
+        const d = this.nodes[i].distanceTo(p) + Math.max(0, Math.abs(this.nodes[i].y - p.y) - 0.6) * 25;
         if (d < bd) { bd = d; best = i; }
       }
     }

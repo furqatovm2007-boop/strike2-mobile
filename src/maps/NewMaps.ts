@@ -26,6 +26,8 @@ interface MapSpec {
   zones: ZoneRect[];
   routes: BotRoute[];
   orbit: { r: number; h: number };
+  /** Non-gameplay dressing (trees, lamps, cranes, snow); may return a per-frame tick. */
+  extras?: (b: MapBuilder) => BuiltMap['tick'] | void;
 }
 
 const W = (x: number, z: number, w: number, d: number, h: number, tex: TextureKind, surface: Solid['surface'] = 'stone'): Solid => ({ x, z, w, d, h, tex, kind: 'wall', surface });
@@ -66,7 +68,9 @@ function build(spec: MapSpec, physics: PhysicsWorld): BuiltMap {
   for (const st of spec.stairs ?? []) b.stairs(...st);
   for (const dc of spec.decals ?? []) b.wallDecal(dc.text, dc.x, dc.y, dc.z, dc.rot, 2.8, 1.0, dc.color);
   for (const s of spec.sites) b.siteDecal(s.id, s.x, s.y ?? 0, s.z, 3.6);
+  const tick = spec.extras?.(b) || undefined;
   return {
+    tick,
     meta: metaFor(spec),
     group: b.group,
     ctSpawns: spec.ct,
@@ -87,7 +91,12 @@ const BAZAAR: MapSpec = {
   meta: {
     id: 'bazaar', name: 'SAMARKAND BAZAAR', subtitle: 'Market Alleys · Domed Plaza · Two Bombsites', theme: 'OLD CITY DEFUSAL',
     bounds: { minX: -30, maxX: 30, minZ: -30, maxZ: 30 }, radarScale: 1.55, shadowHalfW: 38, shadowHalfH: 38,
-    fogColor: 0xe9d8b8, fogDensity: 0.0075,
+    fogColor: 0xf0d2a4, fogDensity: 0.0075, accent: '#f5b041',
+    atmo: {
+      sky: { stops: [[0, '#2a5d9c'], [0.3, '#76a7d8'], [0.46, '#f3d7a8'], [0.51, '#f6c486'], [0.62, '#c99a63'], [1, '#8a6440']], sun: { x: 330, y: 195, r: 110, color: '255, 214, 150' }, clouds: { n: 24, color: '255,236,210' } },
+      sun: { color: 0xffd29a, intensity: 2.9, pos: [36, 34, 26] },
+      hemi: { sky: 0xc6dcff, ground: 0xa87a48, intensity: 0.8 },
+    },
   },
   floor: { tex: 'sandFloor', tile: 3.4 }, perimeterTex: 'sandstone', perimeterH: 7.5,
   solids: [
@@ -148,7 +157,12 @@ const OFFICE: MapSpec = {
   meta: {
     id: 'office', name: 'HIGHRISE OFFICE', subtitle: 'Cubicles · Glass Rooms · Tight Doors', theme: 'INDOOR CQB',
     bounds: { minX: -24, maxX: 24, minZ: -21, maxZ: 21 }, radarScale: 1.75, shadowHalfW: 30, shadowHalfH: 28,
-    fogColor: 0xd6dde6, fogDensity: 0.006,
+    fogColor: 0xd6dde6, fogDensity: 0.006, accent: '#9fb4c8',
+    atmo: {
+      sky: { stops: [[0, '#5c7ea6'], [0.4, '#a9c2dc'], [0.5, '#dfe7ef'], [1, '#8d97a3']], clouds: { n: 34, color: '245,248,252' } },
+      sun: { color: 0xf4f8ff, intensity: 2.3 },
+      hemi: { sky: 0xe6eef8, ground: 0x8a8e94, intensity: 1.05 },
+    },
   },
   floor: { tex: 'tiles', tile: 2.2 }, perimeterTex: 'plaster', perimeterH: 4.2,
   solids: [
@@ -199,7 +213,12 @@ const ARENA: MapSpec = {
   meta: {
     id: 'arena', name: 'PIT ARENA', subtitle: 'Symmetric Towers · Center Bridge · Fast Rounds', theme: 'AIM / TDM',
     bounds: { minX: -20, maxX: 20, minZ: -24, maxZ: 24 }, radarScale: 2.0, shadowHalfW: 26, shadowHalfH: 30,
-    fogColor: 0xc9d3dd, fogDensity: 0.008,
+    fogColor: 0xbac6d2, fogDensity: 0.009, accent: '#e74c3c',
+    atmo: {
+      sky: { stops: [[0, '#3c4a5e'], [0.35, '#7c8ba0'], [0.5, '#c4ccd6'], [1, '#5f6670']], clouds: { n: 46, color: '210,216,224' } },
+      sun: { color: 0xe8eef8, intensity: 2.0, pos: [20, 60, 30] },
+      hemi: { sky: 0xc8d4e4, ground: 0x6c6460, intensity: 1.0 },
+    },
   },
   floor: { tex: 'concrete', tile: 3.0 }, perimeterTex: 'brick', perimeterH: 6,
   solids: [
@@ -254,3 +273,375 @@ export const ARENA_META = metaFor(ARENA);
 export const buildBazaar = (p: PhysicsWorld) => build(BAZAAR, p);
 export const buildOffice = (p: PhysicsWorld) => build(OFFICE, p);
 export const buildArena = (p: PhysicsWorld) => build(ARENA, p);
+
+
+// ================= Dressing helpers (decoration only, cheap on mobile) =================
+let glowTex: THREE.CanvasTexture | null = null;
+function glowTexture() {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  glowTex = new THREE.CanvasTexture(c);
+  return glowTex;
+}
+const mat = (color: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
+  new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0.1, ...extra });
+const DARK_METAL = mat(0x2b3036, { metalness: 0.7, roughness: 0.45 });
+
+function glow(b: MapBuilder, x: number, y: number, z: number, color: number, size: number) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
+  sp.position.set(x, y, z); sp.scale.setScalar(size);
+  b.group.add(sp);
+  return sp;
+}
+
+/** Street / yard lamp: pole + warm emissive head + glow halo + light pool on the ground. */
+function lamp(b: MapBuilder, x: number, z: number, h = 5, color = 0xffd9a0, collide = true) {
+  if (collide) b.block(x, h / 2, z, 0.22, h, 0.22, 'metal', 'metal', 'cover');
+  else { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, h, 8), DARK_METAL); p.position.set(x, h / 2, z); b.group.add(p); }
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.12), DARK_METAL); arm.position.set(x + 0.4, h, z); b.group.add(arm);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.26), mat(color, { emissive: color, emissiveIntensity: 2.2 }));
+  head.position.set(x + 0.78, h - 0.08, z); b.group.add(head);
+  glow(b, x + 0.78, h - 0.25, z, color, 2.6);
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(2.6, 24), new THREE.MeshBasicMaterial({ map: glowTexture(), color, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
+  pool.rotation.x = -Math.PI / 2; pool.position.set(x + 0.78, 0.03, z); b.group.add(pool);
+}
+
+/** Snow-dusted pine; `collide` adds a trunk collider when it stands inside the play area. */
+function pine(b: MapBuilder, x: number, z: number, h = 6, collide = false) {
+  if (collide) b.block(x, 1, z, 0.6, 2, 0.6, 'planks', 'wood', 'cover');
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, h * 0.3, 7), mat(0x4a3221));
+  trunk.position.set(x, h * 0.15, z); b.group.add(trunk);
+  const green = mat(0x1f4a35, { roughness: 0.9 }), white = mat(0xf1f6fb, { roughness: 0.7 });
+  for (let i = 0; i < 3; i++) {
+    const r = h * (0.32 - i * 0.07), y = h * (0.35 + i * 0.2);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h * 0.36, 9), green);
+    cone.position.set(x, y, z); cone.castShadow = true; b.group.add(cone);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.72, h * 0.16, 9), white);
+    cap.position.set(x, y + h * 0.1, z); b.group.add(cap);
+  }
+}
+
+/** Gantry crane towering over the yard (decoration, outside the walls). */
+function crane(b: MapBuilder, x: number, z: number, rotY: number, color = 0xd9a21b) {
+  const g = new THREE.Group();
+  const m = mat(color, { metalness: 0.5, roughness: 0.5 });
+  for (const [lx, lz] of [[-3, -2], [3, -2], [-3, 2], [3, 2]]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 18, 0.5), m); leg.position.set(lx, 9, lz); g.add(leg);
+  }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.4, 30), m); beam.position.set(0, 18.5, 6); g.add(beam);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.6, 2), mat(0xe8e2d0)); cab.position.set(0, 17, 4); g.add(cab);
+  const cable = new THREE.Mesh(new THREE.BoxGeometry(0.06, 8, 0.06), DARK_METAL); cable.position.set(0, 13.5, 12); g.add(cable);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.4, 6), mat(0x2c6aa0, { metalness: 0.5 })); box.position.set(0, 8.4, 12); g.add(box);
+  const tip = glow(b, 0, 0, 0, 0xff3030, 1.4); g.add(tip); tip.position.set(0, 19.6, 20.5);
+  g.position.set(x, 0, z); g.rotation.y = rotY;
+  g.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false; });
+  b.group.add(g);
+  return tip;
+}
+
+/** Railway track along X (sleepers + two rails), flat on the floor. */
+function track(b: MapBuilder, z: number, x0: number, x1: number) {
+  const len = x1 - x0, cx = (x0 + x1) / 2;
+  const wood = mat(0x4b3a2c), steel = mat(0x9aa1a8, { metalness: 0.85, roughness: 0.35 });
+  const n = Math.floor(len / 0.9);
+  const sleeper = new THREE.InstancedMesh(new THREE.BoxGeometry(0.28, 0.08, 2.4), wood, n);
+  const m4 = new THREE.Matrix4();
+  for (let i = 0; i < n; i++) { m4.makeTranslation(x0 + 0.45 + i * 0.9, 0.04, z); sleeper.setMatrixAt(i, m4); }
+  sleeper.receiveShadow = true; b.group.add(sleeper);
+  for (const dz of [-0.72, 0.72]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.12, 0.1), steel); rail.position.set(cx, 0.12, z + dz); b.group.add(rail);
+  }
+}
+
+/** Wheels + couplers under a container to make it read as a rail wagon. */
+function wagonDress(b: MapBuilder, x: number, z: number, len: number) {
+  const wheel = new THREE.CylinderGeometry(0.42, 0.42, 0.18, 14);
+  const wm = DARK_METAL;
+  for (const dx of [-len / 2 + 1.2, -len / 2 + 2.2, len / 2 - 2.2, len / 2 - 1.2]) for (const dz of [-0.72, 0.72]) {
+    const w = new THREE.Mesh(wheel, wm); w.rotation.x = Math.PI / 2; w.position.set(x + dx, 0.42, z + dz); b.group.add(w);
+  }
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(len + 0.8, 0.25, 2.2), wm); frame.position.set(x, 0.86, z); b.group.add(frame);
+}
+
+/** Water plane with a slow shimmer (outside the walls). */
+function water(b: MapBuilder, x: number, z: number, w: number, d: number) {
+  const m = new THREE.MeshStandardMaterial({ color: 0x1d4a63, roughness: 0.12, metalness: 0.6, transparent: true, opacity: 0.92 });
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(w, d, 1, 1), m);
+  p.rotation.x = -Math.PI / 2; p.position.set(x, -0.6, z); b.group.add(p);
+  return m;
+}
+
+/** Falling snow that follows the camera (one Points draw call). */
+function snowfall(b: MapBuilder) {
+  const N = 900, R = 22, H = 14;
+  const pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - 0.5) * R * 2; pos[i * 3 + 1] = Math.random() * H; pos[i * 3 + 2] = (Math.random() - 0.5) * R * 2; }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.15, map: glowTexture(), transparent: true, depthWrite: false, opacity: 0.9 }));
+  pts.frustumCulled = false;
+  b.group.add(pts);
+  return (dt: number, time: number, cam: THREE.Vector3) => {
+    pts.position.set(cam.x, 0, cam.z);
+    const a = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < N; i++) {
+      let y = pos[i * 3 + 1] - dt * (1.1 + (i % 5) * 0.18);
+      if (y < 0) y += H;
+      pos[i * 3 + 1] = y;
+      pos[i * 3] += Math.sin(time * 0.7 + i) * dt * 0.25;
+    }
+    a.needsUpdate = true;
+  };
+}
+
+// ---------------- FROST OUTPOST ----------------
+const cabin = (x: number, z: number, w: number, d: number, h = 4.2): Solid[] => [
+  W(x, z, w, d, h, 'planks', 'wood'),
+  { x, z, w: w + 0.6, d: d + 0.6, h: 0.35, y: h, tex: 'snow', kind: 'wall', surface: 'stone' },
+];
+const FROST: MapSpec = {
+  meta: {
+    id: 'frost', name: 'FROST OUTPOST', subtitle: 'Snowy Cabins · Fuel Depot · Radar Hill', theme: 'WINTER DEFUSAL',
+    bounds: { minX: -28, maxX: 28, minZ: -28, maxZ: 28 }, radarScale: 1.65, shadowHalfW: 36, shadowHalfH: 36,
+    fogColor: 0xd9e3ee, fogDensity: 0.0125, accent: '#7cc4ff',
+    atmo: {
+      sky: { stops: [[0, '#4f6f9c'], [0.3, '#8eaed3'], [0.48, '#e3e9f2'], [0.52, '#f2e4e0'], [0.62, '#d9e2ec'], [1, '#c3cfdc']], sun: { x: 120, y: 205, r: 80, color: '255, 214, 180' }, clouds: { n: 40, color: '240,244,250' } },
+      sun: { color: 0xffe1c4, intensity: 2.1, pos: [-40, 30, -26] },
+      hemi: { sky: 0xdbe8ff, ground: 0xc7d3e2, intensity: 1.0 },
+      exposure: 1.02,
+    },
+  },
+  floor: { tex: 'snow', tile: 4 }, perimeterTex: 'concrete', perimeterH: 3.6,
+  solids: [
+    ...cabin(-11, -12, 9, 10), ...cabin(11, -12, 9, 10),
+    ...cabin(-11, 12, 9, 10), ...cabin(11, 12, 9, 10),
+    // Mid: snowed-in supply truck bed + low rock walls
+    { x: 0, z: 0, w: 2.6, d: 6.5, h: 2.6, tex: 'containerGreen', kind: 'container', surface: 'metal' },
+    L(-3.6, 8.5, 3, 1, 1.0, 'concrete'), L(3.6, -8.5, 3, 1, 1.0, 'concrete'),
+    // A: fuel depot (west)
+    { x: -22, z: -13, w: 6, d: 2.4, h: 2.4, tex: 'containerRed', kind: 'container', surface: 'metal' },
+    C(-19, -9.5, 1.2, 1.2), C(-24.2, -8.8), C(-18.4, -14.8, 1.0),
+    // B: radar station (east)
+    W(23, -13, 4, 4, 2.2, 'concrete'), C(19.4, -9.6, 1.2, 1.4), C(24.4, -8.8), C(18.6, -14.6, 1.0),
+    // Lane cover (snow drifts + crates)
+    L(-22, 4, 2.6, 1.4, 1.1, 'snow'), L(22, 3, 2.6, 1.4, 1.1, 'snow'),
+    C(-24, 16), C(24, 15), C(-2.8, 18), C(2.8, -18), C(-19, -1, 1.0), C(19, 1, 1.0),
+  ],
+  decals: [
+    { text: 'A ←', x: -15.8, y: 2.2, z: -4, rot: Math.PI / 2, color: '#f59e0b' },
+    { text: 'B →', x: 15.8, y: 2.2, z: -4, rot: -Math.PI / 2, color: '#38bdf8' },
+  ],
+  sites: [{ id: 'A', x: -21, z: -10.5 }, { id: 'B', x: 21, z: -10.5 }],
+  ct: [sp(0, -25, 'ct'), sp(4, -24, 'ct'), sp(-4, -24, 'ct'), sp(-8, -24, 'ct'), sp(8, -24, 'ct')],
+  t: [sp(0, 24, 't'), sp(-4, 24, 't'), sp(4, 24, 't'), sp(-8, 24, 't'), sp(8, 24, 't')],
+  extraDm: [sp(-20, 2, 'ct'), sp(20, 2, 't'), sp(0, -6, 'ct')],
+  zones: [
+    { name: 'FUEL DEPOT', minX: -28, maxX: -15.5, minZ: -18, maxZ: -4 },
+    { name: 'RADAR', minX: 15.5, maxX: 28, minZ: -18, maxZ: -4 },
+    { name: 'MID', minX: -6.5, maxX: 6.5, minZ: -17, maxZ: 17 },
+    { name: 'CT CAMP', minX: -28, maxX: 28, minZ: -28, maxZ: -17 },
+    { name: 'T CAMP', minX: -28, maxX: 28, minZ: 17, maxZ: 28 },
+    { name: 'WEST WOODS', minX: -28, maxX: -15.5, minZ: -4, maxZ: 17 },
+    { name: 'EAST WOODS', minX: 15.5, maxX: 28, minZ: -4, maxZ: 17 },
+  ],
+  routes: [
+    route('t', 0, [[-20, 22], [-19.5, 6], [-20, -7]]),
+    route('t', 1, [[2.4, 22], [2.4, 6], [2.6, -6]]),
+    route('t', 2, [[20, 22], [19.5, 6], [20, -7]]),
+    route('t', 3, [[-1, 22], [-1, 5], [-17, 4.5], [-1, 5]]),
+    route('t', 4, [[4.5, 22], [4.5, 4], [17, 4.5], [4.5, 4]]),
+    route('ct', 0, [[-17, -23], [-17, -12], [-17, -4]]),
+    route('ct', 1, [[17, -23], [17, -12], [17, -4]]),
+    route('ct', 2, [[0, -23], [-2.4, -9], [-2.4, -4]]),
+    route('ct', 3, [[-3, -23], [-3, -4], [-15, -2], [-3, -4]]),
+  ],
+  orbit: { r: 38, h: 22 },
+  extras: b => {
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2, rr = 33 + (i % 3) * 3;
+      pine(b, Math.cos(a) * rr, Math.sin(a) * rr, 7 + (i % 4) * 1.5);
+    }
+    pine(b, -21, 9, 5.5, true); pine(b, 21, 10, 5.5, true);
+    // Radar dish on the B roof
+    const dish = new THREE.Mesh(new THREE.SphereGeometry(1.4, 16, 8, 0, Math.PI * 2, 0, Math.PI / 3), mat(0xdfe5ea, { side: THREE.DoubleSide, metalness: 0.3 }));
+    dish.position.set(23, 3.4, -13); dish.rotation.x = -0.9; b.group.add(dish);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.4, 6), DARK_METAL); mast.position.set(23, 2.9, -13); b.group.add(mast);
+    const beacon = glow(b, 23, 4.3, -13, 0xff4040, 1.1);
+    lamp(b, -6.6, -20, 4.6, 0xffe0b0); lamp(b, 6.6, 20, 4.6, 0xffe0b0);
+    const snow = snowfall(b);
+    return (dt, time, cam) => { snow(dt, time, cam); beacon.material.opacity = 0.35 + 0.65 * (Math.sin(time * 4) > 0 ? 1 : 0); dish.rotation.y = time * 0.4; };
+  },
+};
+
+// ---------------- HARBOR DOCKS ----------------
+const box = (x: number, z: number, along: 'x' | 'z', tex: TextureKind, y = 0, len = 6.1): Solid =>
+  ({ x, z, w: along === 'x' ? len : 2.45, d: along === 'x' ? 2.45 : len, h: 2.6, y, tex, kind: 'container', surface: 'metal' });
+const HARBOR: MapSpec = {
+  meta: {
+    id: 'harbor', name: 'HARBOR DOCKS', subtitle: 'Container Maze · Cranes · Sunset Pier', theme: 'PORT DEFUSAL',
+    bounds: { minX: -30, maxX: 30, minZ: -27, maxZ: 27 }, radarScale: 1.55, shadowHalfW: 38, shadowHalfH: 36,
+    fogColor: 0xe8b58c, fogDensity: 0.0085, accent: '#ff9a4a',
+    atmo: {
+      sky: { stops: [[0, '#2d3e6e'], [0.25, '#7a6c9a'], [0.42, '#f09a6a'], [0.5, '#ffd08a'], [0.53, '#e98f5e'], [0.7, '#6b4a4a'], [1, '#2e2a30']], sun: { x: 80, y: 250, r: 120, color: '255, 196, 120' }, clouds: { n: 22, color: '255,190,160' } },
+      sun: { color: 0xffb27a, intensity: 2.5, pos: [-55, 22, 8] },
+      hemi: { sky: 0xffc6a0, ground: 0x4c3f3a, intensity: 0.85 },
+      exposure: 1.08,
+    },
+  },
+  floor: { tex: 'asphalt', tile: 5 }, perimeterTex: 'concrete', perimeterH: 4.5,
+  solids: [
+    // West stacks (toward A)
+    box(-12, -12, 'x', 'containerRed'), box(-12, -12, 'x', 'containerBlue', 2.6),
+    box(-12, -5, 'x', 'containerGreen'),
+    box(-12, 6, 'x', 'containerBlue'), box(-12, 12, 'x', 'containerRed'), box(-12, 12, 'x', 'containerGreen', 2.6),
+    // East stacks (toward B)
+    box(12, -12, 'x', 'containerBlue'), box(12, -12, 'x', 'containerRed', 2.6),
+    box(12, -5, 'x', 'containerRed'),
+    box(12, 6, 'x', 'containerGreen'), box(12, 12, 'x', 'containerBlue'), box(12, 12, 'x', 'containerRed', 2.6),
+    // Mid warehouse + loading dock
+    W(0, 16, 12, 6, 6, 'metal', 'metal'),
+    L(0, -2, 4, 1.2, 1.1, 'crate'),
+    // A: pier office
+    W(-25, -21, 7, 6, 4, 'brick'), box(-20, -11, 'z', 'containerGreen'), C(-24, -8.5), C(-25.2, -14, 1.2, 1.6), C(-17, -15.6, 1.0),
+    // B: fuel/cargo
+    box(20, -11, 'z', 'containerRed'), C(24, -8.5), C(25.2, -14, 1.2, 1.6), C(17, -15.6, 1.0),
+    W(25, -21, 7, 6, 4, 'brick'),
+    // Lane cover
+    C(-24, 6), C(24, 7), C(-20, 18, 1.2), C(20, 19, 1.2), C(-3.5, -14), C(3.5, 10),
+  ],
+  decals: [
+    { text: 'A ←', x: -12, y: 1.6, z: -3.74, rot: 0, color: '#f59e0b' },
+    { text: 'B →', x: 12, y: 1.6, z: -3.74, rot: 0, color: '#38bdf8' },
+    { text: 'PIER 7', x: 0, y: 4, z: 12.9, rot: Math.PI, color: '#ff9a4a' },
+  ],
+  sites: [{ id: 'A', x: -24, z: -11.5 }, { id: 'B', x: 24, z: -11.5 }],
+  ct: [sp(-4, -24, 'ct'), sp(4, -24, 'ct'), sp(0, -25, 'ct'), sp(-9, -24, 'ct'), sp(9, -24, 'ct')],
+  t: [sp(-6, 24, 't'), sp(6, 24, 't'), sp(-10, 24, 't'), sp(10, 24, 't'), sp(-14, 24, 't')],
+  extraDm: [sp(-22, 0, 'ct'), sp(22, 0, 't'), sp(0, -8, 'ct')],
+  zones: [
+    { name: 'A PIER', minX: -30, maxX: -15, minZ: -27, maxZ: -4 },
+    { name: 'B CARGO', minX: 15, maxX: 30, minZ: -27, maxZ: -4 },
+    { name: 'CONTAINERS', minX: -15, maxX: 15, minZ: -15, maxZ: 15 },
+    { name: 'WAREHOUSE', minX: -7, maxX: 7, minZ: 13, maxZ: 19 },
+    { name: 'CT DOCK', minX: -15, maxX: 15, minZ: -27, maxZ: -15 },
+    { name: 'T YARD', minX: -30, maxX: 30, minZ: 19, maxZ: 27 },
+    { name: 'WEST QUAY', minX: -30, maxX: -15, minZ: -4, maxZ: 19 },
+    { name: 'EAST QUAY', minX: 15, maxX: 30, minZ: -4, maxZ: 19 },
+  ],
+  routes: [
+    route('t', 0, [[-12, 23], [-21, 21], [-21, 2], [-21, -6]]),
+    route('t', 1, [[12, 23], [21, 21], [21, 2], [21, -6]]),
+    route('t', 2, [[-8, 22], [-8, 9], [-4, 0], [-8, -8], [-17, -8]]),
+    route('t', 3, [[8, 22], [8, 9], [4, 0], [8, -8], [17, -8]]),
+    route('t', 4, [[0, 22], [-8, 21], [-6, 9], [0, 4]]),
+    route('ct', 0, [[-8, -23], [-17, -18], [-20, -6]]),
+    route('ct', 1, [[8, -23], [17, -18], [20, -6]]),
+    route('ct', 2, [[0, -23], [0, -8], [-6, 0]]),
+    route('ct', 3, [[3, -23], [5, -8], [6.5, 3], [5, -8]]),
+  ],
+  orbit: { r: 40, h: 24 },
+  extras: b => {
+    const tips = [crane(b, -18, 36, 0), crane(b, 16, 37, 0.15, 0xc23b2b), crane(b, 40, -6, -Math.PI / 2)];
+    const wm = water(b, 0, 0, 260, 260);
+    // Moored ship hull beyond the north wall
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(46, 7, 10), mat(0x24324a, { metalness: 0.4 }));
+    hull.position.set(0, 2.5, 52); b.group.add(hull);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(10, 8, 8), mat(0xe9e4da)); deck.position.set(-14, 9, 52); b.group.add(deck);
+    for (const [x, z] of [[-22, -3], [22, -3], [-7, -20], [7, -20], [-24, 22], [24, 22]]) lamp(b, x, z, 5, 0xffc27a);
+    return (_dt, time) => {
+      const on = Math.sin(time * 3) > 0.2;
+      for (const t of tips) t.material.opacity = on ? 1 : 0.15;
+      wm.color.setHSL(0.56, 0.55, 0.22 + Math.sin(time * 0.8) * 0.02);
+    };
+  },
+};
+
+// ---------------- DUSK RAILYARD ----------------
+const wagon = (x: number, z: number, tex: TextureKind, len = 9): Solid =>
+  ({ x, z, w: len, d: 2.5, h: 2.7, y: 0.98, tex, kind: 'container', surface: 'metal' });
+const wagonBase = (x: number, z: number, len = 9): Solid =>
+  ({ x, z, w: len - 1.2, d: 1.6, h: 0.98, tex: 'metal', kind: 'cover', surface: 'metal' });
+const RAILYARD: MapSpec = {
+  meta: {
+    id: 'railyard', name: 'DUSK RAILYARD', subtitle: 'Freight Wagons · Signal Tower · Station', theme: 'NIGHT DEFUSAL',
+    bounds: { minX: -32, maxX: 32, minZ: -25, maxZ: 25 }, radarScale: 1.5, shadowHalfW: 40, shadowHalfH: 32,
+    fogColor: 0x4a4f6e, fogDensity: 0.011, accent: '#b48cff',
+    atmo: {
+      sky: { stops: [[0, '#0d1230'], [0.3, '#2b2f63'], [0.44, '#7a4f7f'], [0.5, '#e07a5c'], [0.53, '#5a3c52'], [1, '#18161e']], sun: { x: 400, y: 250, r: 70, color: '255, 150, 110' }, clouds: { n: 10, color: '160,120,170' }, stars: 260 },
+      sun: { color: 0xff9d76, intensity: 1.45, pos: [55, 18, -10] },
+      hemi: { sky: 0x7d86c4, ground: 0x3a3442, intensity: 1.05 },
+      exposure: 1.3,
+    },
+  },
+  floor: { tex: 'concrete', tile: 3.4 }, perimeterTex: 'brick', perimeterH: 5,
+  solids: [
+    // Three tracks with wagon trains and gaps to cross
+    wagonBase(-20, -6), wagon(-20, -6, 'containerRed'), wagonBase(-8, -6), wagon(-8, -6, 'containerBlue'),
+    wagonBase(14, -6), wagon(14, -6, 'containerGreen'),
+    wagonBase(-14, 2), wagon(-14, 2, 'containerGreen'), wagonBase(8, 2), wagon(8, 2, 'containerRed'), wagonBase(20, 2), wagon(20, 2, 'containerBlue'),
+    wagonBase(-4, 10), wagon(-4, 10, 'containerBlue'), wagonBase(-22, 10), wagon(-22, 10, 'containerRed'),
+    // Station (CT side) and signal tower (T side)
+    W(0, -19, 16, 6, 5, 'brick'),
+    W(16, 17, 4, 4, 6, 'concrete'),
+    W(-14, 18, 8, 5, 4, 'brick'),
+    // A: freight platform (west)
+    L(-26, -15, 6, 3, 1.0, 'concrete'), C(-22, -18.5), C(-28.4, -11.5, 1.2, 1.6), C(-21, -12.5, 1.0),
+    // B: workshop (east)
+    W(27, -17, 5, 5, 4, 'metal', 'metal'), C(22, -12.5, 1.2, 1.4), C(28.4, -10.8), C(21.4, -19, 1.0),
+    // Lane cover
+    C(-4, -13), C(4, 15), C(28, 8), C(-29, 2),
+  ],
+  decals: [
+    { text: 'A ←', x: -8, y: 1.8, z: -19 + 3.01, rot: 0, color: '#f59e0b' },
+    { text: 'B →', x: 8, y: 1.8, z: -19 + 3.01, rot: 0, color: '#38bdf8' },
+    { text: 'STATION', x: 0, y: 4, z: -15.99, rot: 0, color: '#b48cff' },
+  ],
+  sites: [{ id: 'A', x: -25, z: -12 }, { id: 'B', x: 25, z: -12 }],
+  ct: [sp(-8, -23, 'ct'), sp(8, -23, 'ct'), sp(-12, -23, 'ct'), sp(12, -23, 'ct'), sp(-16, -23, 'ct')],
+  t: [sp(0, 22, 't'), sp(-4, 22, 't'), sp(4, 22, 't'), sp(8, 22, 't'), sp(-8, 22.5, 't')],
+  extraDm: [sp(-27, 0, 'ct'), sp(27, 0, 't'), sp(0, -2, 'ct')],
+  zones: [
+    { name: 'A PLATFORM', minX: -32, maxX: -17, minZ: -25, maxZ: -9 },
+    { name: 'B WORKSHOP', minX: 17, maxX: 32, minZ: -25, maxZ: -9 },
+    { name: 'STATION', minX: -17, maxX: 17, minZ: -25, maxZ: -15 },
+    { name: 'TRACKS', minX: -32, maxX: 32, minZ: -9, maxZ: 13 },
+    { name: 'T YARD', minX: -32, maxX: 32, minZ: 13, maxZ: 25 },
+  ],
+  routes: [
+    route('t', 0, [[-4, 21], [-10, 14], [-10, 6], [-14, -2], [-22, -9]]),
+    route('t', 1, [[4, 21], [6, 13], [14, 6], [20, -2], [24, -8]]),
+    route('t', 2, [[-24, 21], [-29, 14], [-29, -1], [-27, -8]]),
+    route('t', 3, [[26, 21], [29, 12], [29, -2], [27, -8]]),
+    route('t', 4, [[0, 21], [2, 6], [2, -2], [-1, -11]]),
+    route('ct', 0, [[-10, -22], [-20, -22], [-24, -9]]),
+    route('ct', 1, [[10, -22], [20, -22], [24, -9]]),
+    route('ct', 2, [[-3, -14], [2, -10], [2, -2], [2, -10]]),
+    route('ct', 3, [[3, -14], [-1, -10], [-8, -2], [-1, -10]]),
+  ],
+  orbit: { r: 40, h: 22 },
+  extras: b => {
+    for (const z of [-6, 2, 10]) track(b, z, -31.4, 31.4);
+    wagonDress(b, -20, -6, 9); wagonDress(b, -8, -6, 9); wagonDress(b, 14, -6, 9);
+    wagonDress(b, -14, 2, 9); wagonDress(b, 8, 2, 9); wagonDress(b, 20, 2, 9);
+    wagonDress(b, -4, 10, 9); wagonDress(b, -22, 10, 9);
+    for (const [x, z] of [[-30, -4], [30, -4], [-30, 6], [30, 6], [-10, -15.4], [10, -15.4], [0, 14.5], [-26, 14.5]]) lamp(b, x, z, 5.2, 0xffc47a);
+    // Signal tower lights (blink red/green)
+    const red = glow(b, 16, 6.8, 14.8, 0xff3030, 1.8), green = glow(b, 16.8, 6.8, 14.8, 0x40ff70, 1.8);
+    // Station windows glow
+    for (let i = -3; i <= 3; i++) glow(b, i * 2.1, 2.6, -15.9, 0xffd28a, 1.2);
+    return (_dt, time) => {
+      const ph = Math.floor(time / 1.6) % 2;
+      red.material.opacity = ph ? 1 : 0.15; green.material.opacity = ph ? 0.15 : 1;
+    };
+  },
+};
+
+export const FROST_META = metaFor(FROST);
+export const HARBOR_META = metaFor(HARBOR);
+export const RAILYARD_META = metaFor(RAILYARD);
+export const buildFrost = (p: PhysicsWorld) => build(FROST, p);
+export const buildHarbor = (p: PhysicsWorld) => build(HARBOR, p);
+export const buildRailyard = (p: PhysicsWorld) => build(RAILYARD, p);

@@ -1,8 +1,16 @@
 import * as THREE from 'three';
 import { PhysicsWorld, type Collider } from '../engine/Physics';
-import { texturedMaterial, type TextureKind } from '../textures/ProceduralTextures';
+import { texturedMaterial, type TextureKind, type SkyStyle } from '../textures/ProceduralTextures';
 
-export type MapId = 'dustline' | 'mirage_yard' | 'cargo_aim' | 'bazaar' | 'office' | 'arena';
+export type MapId = 'dustline' | 'mirage_yard' | 'cargo_aim' | 'bazaar' | 'office' | 'arena' | 'frost' | 'harbor' | 'railyard';
+
+/** Per-map light and sky. Anything left out keeps the default sunny desert look. */
+export interface Atmosphere {
+  sky?: SkyStyle;
+  sun?: { color: number; intensity: number; pos?: [number, number, number] };
+  hemi?: { sky: number; ground: number; intensity: number };
+  exposure?: number;
+}
 export type GameModeId = 'defusal' | 'tdm' | 'gungame' | 'practice';
 
 export interface SpawnPoint {
@@ -61,6 +69,9 @@ export interface MapMeta {
   shadowHalfH: number;
   fogColor: number;
   fogDensity: number;
+  atmo?: Atmosphere;
+  /** Lobby card accent (CSS colour). */
+  accent?: string;
   previewRects: PreviewRect[];
   previewSites: { id: 'A' | 'B'; x: number; z: number }[];
   previewSpawns: { team: 'ct' | 't'; x: number; z: number }[];
@@ -80,6 +91,8 @@ export interface BuiltMap {
   orbitCenter: THREE.Vector3;
   orbitRadius: number;
   orbitHeight: number;
+  /** Per-frame animation for map effects (falling snow, blinking lights, waves). */
+  tick?: (dt: number, time: number, camPos: THREE.Vector3) => void;
 }
 
 // Shared caches so switching maps is fast and uses minimal GPU memory
