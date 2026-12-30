@@ -3,203 +3,24 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { texturedMaterial, type TextureKind } from '../textures/ProceduralTextures';
 import type { PhysicsWorld } from '../engine/Physics';
 import type { MapBuilder } from './MapBuilder';
-import { build, C, L, lamp, mat, metaFor, palm, pine, route, sp, tree, W, windows, type MapSpec, type Solid } from './NewMaps';
+import { build, C, L, lamp, mat, metaFor, pine, route, sp, tree, W, windows, type MapSpec, type Solid } from './NewMaps';
 
-/** Two bomb maps of our own, set in Uzbekistan: the old city of Khiva and a mountain village. */
+/** A mountain village of our own invention. */
 
 const box = (x: number, z: number, w: number, d: number, h: number, y: number, tex: TextureKind, surface: Solid['surface'] = 'wood'): Solid => ({ x, z, w, d, h, y, tex, kind: 'wall', surface });
 const add = (b: MapBuilder, g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, shadow = true) => {
   const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = shadow; o.receiveShadow = true; b.group.add(o); return o;
 };
 
-/** Glazed tilework: eight-pointed stars and interlace in turquoise, cobalt and white. */
-let girihTex: THREE.CanvasTexture | null = null;
-function girih(rx: number, ry: number) {
-  if (!girihTex) {
-    const c = document.createElement('canvas'); c.width = c.height = 256;
-    const g = c.getContext('2d')!; g.fillStyle = '#127f8f'; g.fillRect(0, 0, 256, 256);
-    const star = (x: number, y: number, r: number, fill: string, line: string) => {
-      g.beginPath();
-      for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, q = i % 2 ? r * 0.66 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
-      g.closePath(); g.fillStyle = fill; g.fill(); g.strokeStyle = line; g.lineWidth = 5; g.stroke();
-    };
-    for (const [x, y] of [[0, 0], [256, 0], [0, 256], [256, 256]]) star(x, y, 74, '#1c3f8c', '#eaf3ee');
-    star(128, 128, 82, '#1c3f8c', '#eaf3ee'); star(128, 128, 40, '#e9f2ec', '#2cb3bd');
-    g.strokeStyle = '#bfe6e2'; g.lineWidth = 4;
-    for (const [x, y] of [[128, 0], [0, 128], [256, 128], [128, 256]]) { g.beginPath(); g.arc(x, y, 30, 0, Math.PI * 2); g.stroke(); }
-    girihTex = new THREE.CanvasTexture(c); girihTex.colorSpace = THREE.SRGBColorSpace; girihTex.wrapS = girihTex.wrapT = THREE.RepeatWrapping; girihTex.anisotropy = 4;
-  }
-  const t = girihTex.clone(); t.repeat.set(rx, ry); t.needsUpdate = true;
-  return new THREE.MeshStandardMaterial({ map: t, roughness: 0.25, metalness: 0.05 });
-}
-
-/** Khiva's sun-dried brick: thin, sand-coloured courses. One tile covers 1.6 x 1.6 m. */
-let sandBrick: THREE.MeshStandardMaterial | null = null;
-function khivaBrick() {
-  if (sandBrick) return sandBrick;
-  const S = 512, c = document.createElement('canvas'), h = document.createElement('canvas'); c.width = c.height = h.width = h.height = S;
-  const g = c.getContext('2d')!, k = h.getContext('2d')!;
-  g.fillStyle = '#a88a62'; g.fillRect(0, 0, S, S); k.fillStyle = '#303030'; k.fillRect(0, 0, S, S);
-  let s = 3; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const rows = 16, rh = S / rows, bw = S / 5;
-  for (let r = 0; r < rows; r++) for (let i = 0; i < 5; i++) {
-    const x = i * bw + (r % 2 ? bw / 2 : 0), l = 62 + rnd() * 12, w = bw - 5;
-    for (const q of [x, x - S]) {
-      g.fillStyle = `hsl(${32 + rnd() * 6}, ${34 + rnd() * 10}%, ${l}%)`; g.fillRect(q + 2, r * rh + 2, w, rh - 5);
-      const v = 150 + rnd() * 80; k.fillStyle = `rgb(${v},${v},${v})`; k.fillRect(q + 2, r * rh + 2, w, rh - 5);
-    }
-  }
-  for (let i = 0; i < 9000; i++) { const x = rnd() * S, y = rnd() * S, q = 1 + rnd() * 2.4; g.fillStyle = rnd() < 0.55 ? 'rgba(90,64,36,0.16)' : 'rgba(255,240,208,0.18)'; g.fillRect(x, y, q, q); k.fillStyle = 'rgba(0,0,0,0.12)'; k.fillRect(x, y, q, q); }
-  const t = new THREE.CanvasTexture(c), bump = new THREE.CanvasTexture(h); t.colorSpace = THREE.SRGBColorSpace;
-  for (const x of [t, bump]) { x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 4; }
-  return sandBrick = new THREE.MeshStandardMaterial({ map: t, bumpMap: bump, bumpScale: 1.6, roughness: 0.92 });
-}
-/** Lays the brick over axis-aligned blocks by world position, so courses line up from wall to wall. */
-function layKhivaBrick(b: MapBuilder) {
-  const old = texturedMaterial('brick', 8, 8);
-  for (const o of b.group.children) {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh || !(m.geometry instanceof THREE.BoxGeometry) || (m.material as THREE.MeshStandardMaterial).normalMap?.source !== old.normalMap?.source) continue;
-    const g = m.geometry, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i) + m.position.x, y = p.getY(i) + m.position.y, z = p.getZ(i) + m.position.z;
-      if (Math.abs(n.getX(i)) > 0.5) uv.setXY(i, z / 1.6, y / 1.6); else if (Math.abs(n.getZ(i)) > 0.5) uv.setXY(i, x / 1.6, y / 1.6); else uv.setXY(i, x / 1.6, z / 1.6);
-    }
-    m.material = khivaBrick();
-  }
-}
-
-/** Rugs with an own border-and-medallion pattern, one colour per seed. */
-function rugMat(ground: string, accent: string) {
-  const c = document.createElement('canvas'); c.width = 128; c.height = 192;
-  const g = c.getContext('2d')!; g.fillStyle = ground; g.fillRect(0, 0, 128, 192);
-  g.strokeStyle = accent; g.lineWidth = 6; g.strokeRect(9, 9, 110, 174); g.lineWidth = 2; g.strokeRect(20, 20, 88, 152);
-  g.fillStyle = accent;
-  for (let y = 40; y < 170; y += 28) { g.beginPath(); g.moveTo(64, y - 13); g.lineTo(86, y); g.lineTo(64, y + 13); g.lineTo(42, y); g.fill(); }
-  g.fillStyle = '#efe2c4'; for (let y = 40; y < 170; y += 28) g.fillRect(60, y - 4, 8, 8);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshStandardMaterial({ map: t, roughness: 0.95, side: THREE.DoubleSide });
-}
-
-// ---------------- KHIVA GATE ----------------
-const KHIVA: MapSpec = {
-  meta: {
-    id: 'khiva', name: 'KHIVA GATE', subtitle: 'Madrasa Court · Blue Minaret · Rug Market', theme: 'OLD CITY DEFUSAL',
-    bounds: { minX: -34, maxX: 34, minZ: -34, maxZ: 34 }, radarScale: 1.4, shadowHalfW: 42, shadowHalfH: 42,
-    fogColor: 0xf1dcb6, fogDensity: 0.005, accent: '#22b5c0',
-    atmo: { sun: { color: 0xffedcc, intensity: 3.0, pos: [30, 44, 24] }, hemi: { sky: 0xcfe4ff, ground: 0xb38a56, intensity: 0.85 } },
-  },
-  floor: { tex: 'sandFloor', tile: 3.6 }, perimeterTex: 'sandstone', perimeterH: 6.5,
-  solids: [
-    // Madrasa (site A): a walled court with three gates
-    W(15.3, -4, 7.4, 0.8, 5.5, 'brick'), W(26.2, -4, 7.4, 0.8, 5.5, 'brick'),
-    W(12, -17, 0.8, 7, 5.5, 'brick'), W(12, -7, 0.8, 6, 5.5, 'brick'),
-    W(17.3, -20, 11.4, 0.8, 5.5, 'brick'), W(28.4, -20, 3.8, 0.8, 5.5, 'brick'), W(32.2, -12, 4.4, 17, 5.5, 'brick'),
-    L(17, -8, 2.4, 2.4, 0.9, 'tiles'), C(26, -15, 1.3), C(16, -17.4, 1.2), C(25, -8, 1.2),
-    // Rug market (site B): merchants' house on its east side, low wall to the south
-    W(-14, -10, 5, 9, 5.5, 'plaster'), W(-30, -1, 8, 0.8, 4.5, 'sandstone'), W(-16.2, -1, 9.4, 0.8, 4.5, 'sandstone'),
-    L(-28, -7.6, 3.2, 1.1, 1.1, 'planks'), L(-19.6, -12.6, 1.1, 3.2, 1.1, 'planks'), C(-30.5, -15, 1.3), C(-22.4, -5.6, 1.1),
-    // Houses along the T streets
-    W(-17, 14, 10, 11, 6, 'plaster'), W(15, 15, 11, 10, 6, 'sandstone'), W(29, 8, 6, 8, 5, 'plaster'), W(-30.5, 14, 5, 8, 5, 'sandstone'),
-    // Terrace between the minaret and the madrasa
-    { x: 16, z: 2, w: 8, d: 5, h: 1.2, tex: 'brick', kind: 'elevated', surface: 'stone' }, { ...L(16, 0.4, 3.4, 0.6, 1.0, 'sandstone'), y: 1.2 },
-    // CT side
-    W(2, -19, 8, 5, 5.5, 'plaster'), W(-22, -23, 9, 4, 5, 'sandstone'),
-    L(-5, 9, 4, 0.7, 1.1, 'sandstone'), L(5, -10, 4, 0.7, 1.1, 'sandstone'), C(1.5, 12.5, 1.2), C(25.5, 17, 1.2), C(-25.6, 20.5, 1.2),
-  ],
-  stairs: [[8.8, 2, '+x', 3, 3.2, 0, 1.2, 'brick', 'stone', true], [23.2, 2, '-x', 3, 3.2, 0, 1.2, 'brick', 'stone', true]],
-  decals: [{ text: '← B', x: -15.8, y: 2.6, z: -0.58, rot: 0, color: '#38bdf8' }, { text: 'A ↑', x: 26.2, y: 2.8, z: -3.58, rot: 0, color: '#f59e0b' }],
-  sites: [{ id: 'A', x: 21, z: -13 }, { id: 'B', x: -24.5, z: -11.5 }],
-  navPaths: [[[7.4, 2], [9.6, 2], [11, 2], [14, 2.6], [18, 2.6], [21, 2], [22.6, 2], [24.6, 2]]],
-  ct: [sp(-3, -31, 'ct'), sp(3, -31, 'ct'), sp(0, -31.5, 'ct'), sp(-7, -31, 'ct'), sp(7, -31, 'ct')],
-  t: [sp(0, 31, 't'), sp(-4, 31, 't'), sp(4, 31, 't'), sp(-8, 31, 't'), sp(8, 31, 't')],
-  extraDm: [sp(-7, -2, 'ct'), sp(29, -1, 't'), sp(-31, 3, 't')],
-  zones: [
-    { name: 'A MADRASA', minX: 12, maxX: 34, minZ: -20, maxZ: -4 }, { name: 'B RUG MARKET', minX: -34, maxX: -11.5, minZ: -20, maxZ: -1 },
-    { name: 'TERRACE', minX: 8.8, maxX: 24, minZ: -1, maxZ: 5 }, { name: 'MINARET', minX: -11.5, maxX: 9, minZ: -15, maxZ: 8 },
-    { name: 'CT GARDENS', minX: -34, maxX: 34, minZ: -34, maxZ: -15 }, { name: 'WEST STREET', minX: -34, maxX: -12, minZ: -1, maxZ: 20 },
-    { name: 'EAST STREET', minX: 9, maxX: 34, minZ: -4, maxZ: 20 }, { name: 'CITY GATE', minX: -34, maxX: 34, minZ: 8, maxZ: 34 },
-  ],
-  routes: [
-    route('t', 0, [[-25, 28], [-25, 10], [-23.5, 1], [-24, -4], [-24.5, -10]]),
-    route('t', 1, [[-3, 28], [-3, 18], [-9, 10], [-8, 0], [-8.5, -3.4], [-19, -3.4]]),
-    route('t', 2, [[23.5, 28], [23.5, 9], [24.6, 1], [21, -2], [20.8, -6], [21, -11]]),
-    route('t', 3, [[3.2, 28], [3.2, 18], [6, 10], [6, -4], [10, -11.7], [14, -11.7], [20, -12]]),
-    route('t', 4, [[8.4, 28], [7.7, 8], [7.4, 2], [11, 2], [18, 2.6], [11, 2], [7.4, 2], [7.7, 8]]),
-    route('ct', 0, [[-8, -28], [-9, -17], [-19, -16.5], [-23, -12.6]]),
-    route('ct', 1, [[12, -28], [24.7, -23], [24.7, -18], [22, -12]]),
-    route('ct', 2, [[-4, -28], [-4, -14], [-6, -3], [-7, 6]]),
-    route('ct', 3, [[9, -28], [8.5, -15], [10, -11.7], [14.5, -11.7], [10, -11.7]]),
-  ],
-  orbit: { r: 50, h: 32 },
-  extras: b => {
-    const glaze = mat(0x1fa3b0, { roughness: 0.25, metalness: 0.1 }), wood = mat(0x6b4427, { roughness: 0.85 }), gold = mat(0xd8b25a, { metalness: 0.9, roughness: 0.3 });
-    const round = (n: number, m: number) => { const q = khivaBrick().clone(); q.map = q.map!.clone(); q.map.repeat.set(n, m); q.bumpMap = q.bumpMap!.clone(); q.bumpMap.repeat.set(n, m); return q; };
-    const brick = round(12, 8), post = round(2, 6);
-    // The squat blue minaret in the middle, ringed with bands of tilework
-    add(b, new THREE.CylinderGeometry(2.7, 3.5, 13, 40), brick, 0, 6.5, 0);
-    b.physics.addBox(new THREE.Vector3(0, 6.5, 0), new THREE.Vector3(6.2, 13, 4.2), 'stone', 'wall');
-    b.physics.addBox(new THREE.Vector3(0, 6.5, 0), new THREE.Vector3(4.2, 13, 6.2), 'stone', 'wall');
-    for (const [y, h, n] of [[2.6, 1.2, 18], [5.6, 2.2, 10], [8.8, 1.2, 18], [11.4, 2.2, 10]]) {
-      const r = (q: number) => 3.5 - 0.8 * (q / 13) + 0.03;
-      add(b, new THREE.CylinderGeometry(r(y + h / 2), r(y - h / 2), h, 40, 1, true), girih(n, h > 2 ? 1 : 1), 0, y, 0, false);
-    }
-    add(b, new THREE.CylinderGeometry(2.95, 2.75, 0.4, 40), glaze, 0, 13.1, 0);
-    // Tall portals: pointed niche framed in tiles, over the madrasa's south gate and the city gate
-    const portal = (x: number, z: number, w: number, h: number, gap: number, gapH: number, face: 1 | -1) => {
-      const side = (w - gap) / 2;
-      for (const s of [-1, 1]) b.block(x + s * (gap + side) / 2, h / 2, z, side, h, 1.5, 'brick', 'stone', 'wall');
-      b.block(x, gapH + (h - gapH) / 2, z, gap, h - gapH, 1.5, 'brick', 'stone', 'ignore');
-      const fz = z + face * 0.79, tile = girih(1, Math.round((h - 1) / side));
-      for (const s of [-1, 1]) { const p = add(b, new THREE.PlaneGeometry(side * 0.62, h - 1), tile, x + s * (gap + side) / 2, h / 2, fz, false); if (face < 0) p.rotation.y = Math.PI; }
-      const top = add(b, new THREE.PlaneGeometry(gap, h - gapH - 0.9), girih(Math.max(2, Math.round(gap / 1.6)), Math.max(1, Math.round((h - gapH) / 1.6))), x, gapH + (h - gapH) / 2 + 0.1, fz, false); if (face < 0) top.rotation.y = Math.PI;
-      for (const s of [-1, 1]) { add(b, new THREE.CylinderGeometry(0.42, 0.5, h + 1.6, 16), post, x + s * w / 2, h / 2 + 0.8, z); add(b, new THREE.SphereGeometry(0.5, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), glaze, x + s * w / 2, h + 1.6, z); }
-    };
-    portal(20.75, -4, 8.5, 8.6, 3.5, 4.2, 1); portal(0, 20, 14.4, 8.4, 8.8, 4.6, -1);
-    // Domes on the madrasa and the houses
-    for (const [x, z, r, y] of [[31.6, -9, 2, 5.5], [31.6, -15, 2, 5.5], [2, -19, 2.2, 5.5], [15, 15, 3, 6]]) {
-      add(b, new THREE.CylinderGeometry(r, r, 0.9, 28), girih(8, 1), x, y + 0.45, z);
-      const d = add(b, new THREE.SphereGeometry(r * 1.04, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2), glaze, x, y + 0.9, z); d.scale.y = 1.2;
-      add(b, new THREE.ConeGeometry(0.09, 0.9, 8), gold, x, y + 0.9 + r * 1.25 + 0.4, z);
-    }
-    // Carved wooden columns and shade over the rug stalls, rugs along the walls
-    for (const [x, z] of [[-29.6, -9], [-26.4, -9], [-29.6, -6], [-26.4, -6]]) add(b, new THREE.CylinderGeometry(0.07, 0.12, 2.9, 10), wood, x, 1.45, z);
-    const awn = add(b, new THREE.BoxGeometry(3.8, 0.05, 3.5), mat(0xb1392f, { roughness: 0.95 }), -28, 2.95, -7.5); awn.rotation.x = 0.07;
-    const awn2 = add(b, new THREE.BoxGeometry(2.6, 0.05, 3.8), mat(0x1f6f86, { roughness: 0.95 }), -18, 2.9, -12.6); awn2.rotation.z = 0.1;
-    for (const z of [-14.3, -10.9]) add(b, new THREE.CylinderGeometry(0.07, 0.12, 2.8, 10), wood, -19.1, 1.4, z);
-    const rugs = [rugMat('#8d1f2b', '#d9a441'), rugMat('#1d3a63', '#c9573a'), rugMat('#5b2a1c', '#2c9aa0')];
-    const hang = (x: number, z: number, ry: number, i: number) => { const r = add(b, new THREE.PlaneGeometry(1.7, 2.5), rugs[i % 3], x, 2, z, false); r.rotation.y = ry; };
-    [-13, -10, -7].forEach((z, i) => hang(-16.53, z, -Math.PI / 2, i)); [-32, -29.6, -27.4].forEach((x, i) => hang(x, -1.43, Math.PI, i)); [10, 14, 18].forEach((z, i) => hang(-22.03, z, -Math.PI / 2, i));
-    for (const [x, z, i] of [[-26.5, -13.4, 0], [-22, -9, 1]]) { const r = add(b, new THREE.PlaneGeometry(1.7, 2.5), rugs[i], x, 0.03, z, false); r.rotation.set(-Math.PI / 2, 0, 0.4 + i); }
-    // Clay jars
-    const clay = mat(0xa8633a, { roughness: 0.9 });
-    const jar = new THREE.LatheGeometry([[0.01, 0], [0.24, 0], [0.4, 0.35], [0.36, 0.7], [0.18, 0.9], [0.23, 1]].map(([x, y]) => new THREE.Vector2(x, y)), 18);
-    for (const [x, z] of [[-31.4, -4], [-30.6, -3.2], [-11, 7.6], [13.1, -5.4], [28.6, -5.4], [10, 19.4]]) { add(b, jar, clay, x, 0, z); b.physics.addBox(new THREE.Vector3(x, 0.5, z), new THREE.Vector3(0.6, 1, 0.6), 'stone', 'cover'); }
-    // Beams under the eaves of the houses
-    for (const [x, z, w, h] of [[-17, 19.5, 10, 6], [2, -16.5, 8, 5.5], [29, 12, 6, 5]]) for (let i = -w / 2 + 0.5; i < w / 2; i += 1) add(b, new THREE.BoxGeometry(0.14, 0.14, 0.7), wood, x + i, h - 0.6, z);
-    windows(b, -17, 19.52, 10, 6, '+z'); windows(b, 15, 20.02, 11, 6, '+z'); windows(b, 2, -16.48, 8, 5.5, '+z');
-    tree(b, 28, -12, 5.5, true); for (const [x, z] of [[-14, -29], [16, -27], [-31, -27], [30, 26], [-31, 27]]) palm(b, x, z, 6.5);
-    // The old city beyond the walls
-    for (let i = 0; i < 26; i++) {
-      const a = i / 26 * Math.PI * 2, r = 46 + (i * 7) % 11, h = 7 + (i * 5) % 6, w = 7 + (i * 3) % 5;
-      add(b, new THREE.BoxGeometry(w, h, w), texturedMaterial(i % 2 ? 'sandstone' : 'plaster', w, h), Math.cos(a) * r, h / 2, Math.sin(a) * r, false);
-      if (i % 5 === 0) add(b, new THREE.SphereGeometry(w * 0.42, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), glaze, Math.cos(a) * r, h, Math.sin(a) * r, false);
-    }
-    add(b, new THREE.CylinderGeometry(1.3, 2.6, 34, 28), brick, 44, 17, -36, false); add(b, new THREE.CylinderGeometry(1.75, 1.5, 3, 28), girih(10, 2), 44, 32, -36, false);
-    for (const [x, z] of [[-11, -20], [10, -24], [-10.5, 22], [22, 22]]) lamp(b, x, z, 4.6);
-    layKhivaBrick(b);
-  },
-};
-
-// ---------------- ZOMIN VILLAGE ----------------
+// ---------------- STONE VILLAGE ----------------
 const stone = (x: number, z: number, w: number, d: number, h: number): Solid => W(x, z, w, d, h, 'sandstone');
 const HOUSES: [number, number, number, number, number][] = [
   [-1, -9, 9, 10, 5], [10, 7, 9, 9, 5], [25, 8, 8, 10, 4.6], [-4, 10, 9, 8, 5], [-18, 10, 10, 9, 4.8],
   [-10, 21.5, 6, 3, 3.8], [10, 21, 7, 3, 3.8], [8, -23, 7, 3.5, 4.2], [-16, -23.5, 8, 3.5, 4.2],
 ];
-const ZOMIN: MapSpec = {
+const VILLAGE: MapSpec = {
   meta: {
-    id: 'zomin', name: 'ZOMIN VILLAGE', subtitle: 'Two-Storey Manor · Cellar · Vineyard Terrace', theme: 'MOUNTAIN DEFUSAL',
+    id: 'village', name: 'STONE VILLAGE', subtitle: 'Two-Storey Manor · Cellar · Vineyard Terrace', theme: 'MOUNTAIN DEFUSAL',
     bounds: { minX: -32, maxX: 32, minZ: -32, maxZ: 32 }, radarScale: 1.5, shadowHalfW: 40, shadowHalfH: 40,
     fogColor: 0xd5e0ea, fogDensity: 0.004, accent: '#7fb84e',
     atmo: { sun: { color: 0xffeccc, intensity: 2.8, pos: [-28, 36, 26] }, hemi: { sky: 0xd4e6fb, ground: 0x7d8560, intensity: 0.9 } },
@@ -308,6 +129,5 @@ const ZOMIN: MapSpec = {
   },
 };
 
-export const KHIVA_META = metaFor(KHIVA), ZOMIN_META = metaFor(ZOMIN);
-export const buildKhiva = (p: PhysicsWorld) => build(KHIVA, p);
-export const buildZomin = (p: PhysicsWorld) => build(ZOMIN, p);
+export const VILLAGE_META = metaFor(VILLAGE);
+export const buildVillage = (p: PhysicsWorld) => build(VILLAGE, p);

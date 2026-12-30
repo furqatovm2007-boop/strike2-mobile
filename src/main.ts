@@ -171,7 +171,7 @@ const matchEnd = document.createElement('div');
 matchEnd.className = 'match-end hidden';
 uiRoot.appendChild(matchEnd);
 let matchOver = false;
-let lastStart: { mode: GameModeId; map: MapId } = { mode: 'defusal', map: 'khiva' };
+let lastStart: { mode: GameModeId; map: MapId } = { mode: 'defusal', map: 'port' };
 function showMatchEnd(winner: 'ct' | 't' | null, score: { ct: number; t: number }) {
   matchOver = true;
   desktop.release();
@@ -615,7 +615,7 @@ function registerKill(headshot = false, victim?: (typeof mapMgr.targets)[number]
 }
 
 // Initial live 3D map backdrop behind the Play Menu
-const initSpawn = mapMgr.loadMap('khiva', 'defusal');
+const initSpawn = mapMgr.loadMap('port', 'defusal');
 player.spawn(initSpawn.x, initSpawn.y, initSpawn.z, initSpawn.yaw);
 syncWeaponUi();
 enterMenuMode();
@@ -1153,6 +1153,7 @@ engine.onUpdate((dt, time) => {
     ctAliveCount: ctAlive,
     zoneName: mapMgr.getZoneName(player.pos.x, player.pos.z),
     radarScale: meta?.radarScale,
+    teamSize: activeMode === 'defusal' || activeMode === 'tdm' ? (onlineGame.active ? 5 : meta?.teamSize) : 5,
     sites: activeMode === 'duel' ? [] : meta?.previewSites,
   });
 

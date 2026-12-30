@@ -21,7 +21,8 @@ npm start        # serve dist/ with server.js
 - **Slide:** press crouch while running (C / Ctrl on a keyboard); jumping out of it keeps the speed.
 - **Deagle Duel** (offline, 1v1 or 2v2): Deagle and knife only, 45 s rounds, first to 8; when time runs out the side with more health wins.
 - **Guns on the floor** (Aqua Hall): no shop there; walk over a gun to take your first one, press the TAKE button (or **E**) to swap. Guns return after 12 s.
-- 7 maps, all of our own design: Khiva Gate (old city), Zomin Village (mountain village), Silk Factory, Charvak Dam, Chimgan Lodge for bomb matches;
+- 8 maps, all invented places of our own design. Two big 8v8 maps: Iron Port (cargo ship, container maze, warehouse) and Sky Terminal
+  (two-floor hall, airliner cabin, hangar). Stone Village, Silk Factory, Storm Dam and Snow Lodge for 5v5 bomb matches;
   Aqua Hall (indoor water park) and Duel Deck (rooftop) for short fights.
 - **Zombie Infection** (offline): everyone starts human; after 12 s two bots turn. A bite turns a human bot into a zombie,
   dead zombies come back at their spawn. Survive until the clock runs out (up to 5 min) to win.

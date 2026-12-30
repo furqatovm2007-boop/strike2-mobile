@@ -104,10 +104,10 @@ const SILK: MapSpec = {
   },
 };
 
-// ---------------- CHARVAK DAM ----------------
+// ---------------- STORM DAM ----------------
 const DAM: MapSpec = {
   meta: {
-    id: 'dam', name: 'CHARVAK DAM', subtitle: 'Spillway Crossings · Turbines · Control Deck', theme: 'DAM DEFUSAL',
+    id: 'dam', name: 'STORM DAM', subtitle: 'Spillway Crossings · Turbines · Control Deck', theme: 'DAM DEFUSAL',
     bounds: { minX: -34, maxX: 34, minZ: -28, maxZ: 28 }, radarScale: 1.45, shadowHalfW: 42, shadowHalfH: 36,
     fogColor: 0xcfdce6, fogDensity: 0.006, accent: '#35b6d6',
     atmo: { sun: { color: 0xfff2dc, intensity: 2.7, pos: [-26, 42, 24] }, hemi: { sky: 0xd4e8fb, ground: 0x7c8285, intensity: 0.9 } },
@@ -186,10 +186,10 @@ const DAM: MapSpec = {
   },
 };
 
-// ---------------- CHIMGAN LODGE ----------------
+// ---------------- SNOW LODGE ----------------
 const LODGE: MapSpec = {
   meta: {
-    id: 'lodge', name: 'CHIMGAN LODGE', subtitle: 'Ski Lodge · Lift Station · Snowy Cabins', theme: 'MOUNTAIN DEFUSAL',
+    id: 'lodge', name: 'SNOW LODGE', subtitle: 'Ski Lodge · Lift Station · Snowy Cabins', theme: 'MOUNTAIN DEFUSAL',
     bounds: { minX: -30, maxX: 30, minZ: -32, maxZ: 32 }, radarScale: 1.5, shadowHalfW: 38, shadowHalfH: 40,
     fogColor: 0xdce6f0, fogDensity: 0.009, accent: '#9fd4ff',
     atmo: { sun: { color: 0xfff0dc, intensity: 2.3, pos: [28, 34, 22] }, hemi: { sky: 0xdcebff, ground: 0xb4c0cc, intensity: 0.95 } },

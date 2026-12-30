@@ -46,8 +46,9 @@ const BIOME_PALETTE: Record<MapId, {
   silk:        { trim: 0xa08468, pipe: 0x4f4a46, windowGlass: 0x1a2630, lampColor: 0xffd9a0, lampIntensity: 2.3, shrub: 0x5f7038 },
   dam:         { trim: 0x929a9e, pipe: 0x3f6473, windowGlass: 0x1d2a38, lampColor: 0xe6f0ff, lampIntensity: 2.2, shrub: 0x4b6a3e },
   lodge:       { trim: 0x8b6a48, pipe: 0x4a5562, windowGlass: 0x2c2a26, lampColor: 0xffc880, lampIntensity: 2.6, shrub: 0xd9e3ee, snow: true },
-  khiva:       { trim: 0xc09a68, pipe: 0x5a5046, windowGlass: 0x16222c, lampColor: 0xffd28a, lampIntensity: 2.3, shrub: 0x6b7a3a },
-  zomin:       { trim: 0x8b7a60, pipe: 0x4f4a44, windowGlass: 0x1a2630, lampColor: 0xffc880, lampIntensity: 2.4, shrub: 0x3f6b30 },
+  port:        { trim: 0x7f8488, pipe: 0x4c545b, windowGlass: 0x1c2a34, lampColor: 0xffc890, lampIntensity: 2.6, shrub: 0x5d6a48, indoor: true },
+  terminal:    { trim: 0xb4bbc0, pipe: 0x5d666d, windowGlass: 0x1c2c38, lampColor: 0xe8f2ff, lampIntensity: 2.2, shrub: 0x5d7a45, indoor: true },
+  village:     { trim: 0x8b7a60, pipe: 0x4f4a44, windowGlass: 0x1a2630, lampColor: 0xffc880, lampIntensity: 2.4, shrub: 0x3f6b30 },
   aqua:        { trim: 0xe4ecee, pipe: 0x8fa3aa, windowGlass: 0x2a5866, lampColor: 0xf2fbff, lampIntensity: 2.0, shrub: 0x3f7a43, indoor: true },
   duel_deck:   { trim: 0x6d6a78, pipe: 0x4a4854, windowGlass: 0x1a1d2e, lampColor: 0xffc890, lampIntensity: 3.0, shrub: 0x48523d, indoor: true },
 };
@@ -74,11 +75,26 @@ function addInstanced(
   parent.add(im);
 }
 
+/** Big maps: props are split into floor tiles, so tiles behind you are skipped and far ones can be hidden. */
+const TILE = 45;
+function addTiled(parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, matrices: THREE.Matrix4[], cast = false, receive = true) {
+  const tiles = new Map<string, THREE.Matrix4[]>();
+  for (const m of matrices) { const k = Math.floor(m.elements[12] / TILE) + '|' + Math.floor(m.elements[14] / TILE); const l = tiles.get(k); if (l) l.push(m); else tiles.set(k, [m]); }
+  for (const [k, list] of tiles) {
+    const before = parent.children.length;
+    addInstanced(parent, geo, mat, list, cast, receive);
+    const im = parent.children[before] as THREE.InstancedMesh;
+    im.frustumCulled = true; im.computeBoundingSphere();
+    const [x, z] = k.split('|').map(Number);
+    im.userData.farTile = [(x + 0.5) * TILE, (z + 0.5) * TILE];
+  }
+}
+
 /**
  * Merges static non-instanced meshes inside `group` that share the exact same
  * material instance and shadow flags. Preserves animated/tagged children untouched.
  */
-function batchStaticMeshes(group: THREE.Group) {
+function batchStaticMeshes(group: THREE.Group, tiled = false) {
   const buckets = new Map<string, {
     mat: THREE.Material;
     cast: boolean;
@@ -99,7 +115,7 @@ function batchStaticMeshes(group: THREE.Group) {
     // Skip transparent decals/glass so sorting stays accurate
     if (mesh.material.transparent) continue;
 
-    const key = `${mesh.material.uuid}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}`;
+    const key = `${mesh.material.uuid}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}` + (tiled ? `|${Math.floor(mesh.position.x / 60)}|${Math.floor(mesh.position.z / 60)}` : '');
     let b = buckets.get(key);
     if (!b) {
       b = { mat: mesh.material, cast: mesh.castShadow, receive: mesh.receiveShadow, meshes: [] };
@@ -171,7 +187,7 @@ function isNearZoneOrSpawn(x: number, z: number, built: BuiltMap, minDist: numbe
  */
 export function dressAndBatchMap(built: BuiltMap, physics: PhysicsWorld) {
   const mapId = built.meta.id;
-  const pal = BIOME_PALETTE[mapId] ?? BIOME_PALETTE.khiva;
+  const pal = BIOME_PALETTE[mapId] ?? BIOME_PALETTE.port;
   const rand = makeRng(hashMapId(mapId));
 
   const decoGroup = new THREE.Group();
@@ -342,19 +358,20 @@ export function dressAndBatchMap(built: BuiltMap, physics: PhysicsWorld) {
   const shrubLeaf = (bush.material as THREE.MeshStandardMaterial).clone();
   shrubLeaf.color.setHex(pal.shrub).multiplyScalar(pal.snow ? 1.6 : 2.4);
 
-  addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), trimMat, trimMats, true, true);
-  addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), frameMat, winFrameMats, false, true);
-  addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), glassMat, winGlassMats, false, false);
-  addInstanced(decoGroup, new THREE.CylinderGeometry(0.5, 0.5, 1, 6), pipeMat, pipeMats, false, true);
-  addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), acMat, acBodyMats, true, true);
-  addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), fanMat, acFanMats, false, false);
-  addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), lampHoodMat, lampHoodMats, false, true);
-  addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), lampBulbMat, lampBulbMats, false, false);
-  addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), bagMat, sandbagMats, true, true);
-  addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), debrisMat, debrisMats, false, true);
-  addInstanced(decoGroup, shrubGeo, shrubLeaf, shrubMats, true, true);
+  const big = !!built.meta.teamSize, place = big ? addTiled : addInstanced;
+  place(decoGroup, new THREE.BoxGeometry(1, 1, 1), trimMat, trimMats, true, true);
+  place(decoGroup, new THREE.BoxGeometry(1, 1, 1), frameMat, winFrameMats, false, true);
+  place(decoGroup, new THREE.BoxGeometry(1, 1, 1), glassMat, winGlassMats, false, false);
+  place(decoGroup, new THREE.CylinderGeometry(0.5, 0.5, 1, 6), pipeMat, pipeMats, false, true);
+  place(decoGroup, new THREE.BoxGeometry(1, 1, 1), acMat, acBodyMats, true, true);
+  place(decoGroup, new THREE.BoxGeometry(1, 1, 1), fanMat, acFanMats, false, false);
+  place(decoGroup, new THREE.BoxGeometry(1, 1, 1), lampHoodMat, lampHoodMats, false, true);
+  place(decoGroup, new THREE.BoxGeometry(1, 1, 1), lampBulbMat, lampBulbMats, false, false);
+  place(decoGroup, new THREE.BoxGeometry(1, 1, 1), bagMat, sandbagMats, true, true);
+  place(decoGroup, new THREE.BoxGeometry(1, 1, 1), debrisMat, debrisMats, false, true);
+  place(decoGroup, shrubGeo, shrubLeaf, shrubMats, true, true);
 
   // Batch original static map meshes first so draw calls stay minimal
-  batchStaticMeshes(built.group);
+  batchStaticMeshes(built.group, big);
   built.group.add(decoGroup);
 }

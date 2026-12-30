@@ -22,7 +22,38 @@ export interface RayHit {
 export class PhysicsWorld {
   colliders: Collider[] = [];
 
-  clear() { this.colliders.length = 0; }
+  clear() { this.colliders.length = 0; this.indexed = -1; }
+
+  /** Floor grid (8 m cells) of collider numbers, rebuilt when boxes were added; keeps big maps fast. */
+  private cells = new Map<number, number[]>();
+  private indexed = -1;
+  private stamp = new Int32Array(0);
+  private tick = 0;
+  private reindex() {
+    this.cells.clear();
+    this.colliders.forEach((c, i) => {
+      for (let x = Math.floor(c.min.x / 8); x <= Math.floor(c.max.x / 8); x++) for (let z = Math.floor(c.min.z / 8); z <= Math.floor(c.max.z / 8); z++) {
+        const k = x * 4096 + z, l = this.cells.get(k);
+        if (l) l.push(i); else this.cells.set(k, [i]);
+      }
+    });
+    this.indexed = this.colliders.length;
+    this.stamp = new Int32Array(this.indexed);
+    this.tick = 0;
+  }
+  /** Colliders that may touch this floor rectangle, in the order they were added. */
+  near(minX: number, maxX: number, minZ: number, maxZ: number): Collider[] {
+    if (this.indexed !== this.colliders.length) this.reindex();
+    const x0 = Math.floor(minX / 8), x1 = Math.floor(maxX / 8), z0 = Math.floor(minZ / 8), z1 = Math.floor(maxZ / 8);
+    if ((x1 - x0 + 1) * (z1 - z0 + 1) > 30) return this.colliders;
+    const ids: number[] = [], t = ++this.tick;
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+      const l = this.cells.get(x * 4096 + z);
+      if (l) for (const i of l) if (this.stamp[i] !== t) { this.stamp[i] = t; ids.push(i); }
+    }
+    if (x1 > x0 || z1 > z0) ids.sort((a, b) => a - b);
+    return ids.map(i => this.colliders[i]);
+  }
 
   addBox(
     center: THREE.Vector3,
@@ -48,7 +79,7 @@ export class PhysicsWorld {
   /** Returns the highest walkable surface Y under (x, z) at or below maxY. */
   getGroundY(x: number, z: number, maxY = 100): number {
     let best = 0;
-    for (const c of this.colliders) {
+    for (const c of this.near(x, x, z, z)) {
       if (x >= c.min.x && x <= c.max.x && z >= c.min.z && z <= c.max.z) {
         if (c.max.y <= maxY && c.max.y > best) best = c.max.y;
       }
@@ -73,10 +104,12 @@ export class PhysicsWorld {
       max.set(pos.x + radius, pos.y + height, pos.z + radius);
     };
 
+    const m = radius + 1, close = this.near(pos.x - m - Math.abs(delta.x), pos.x + m + Math.abs(delta.x), pos.z - m - Math.abs(delta.z), pos.z + m + Math.abs(delta.z));
+
     // Vertical
     pos.y += delta.y;
     setBox();
-    for (const c of this.colliders) {
+    for (const c of close) {
       if (!this.overlaps(min, max, c)) continue;
       const depthUp = c.max.y - pos.y;
       if (delta.y <= 0 && depthUp <= -delta.y + stepHeight + 0.02) { pos.y = c.max.y; result.grounded = true; }
@@ -100,7 +133,7 @@ export class PhysicsWorld {
       if (d === 0) continue;
       pos[axis] += d;
       setBox();
-      for (const c of this.colliders) {
+      for (const c of close) {
         if (!this.overlaps(min, max, c)) continue;
         const stepUp = c.max.y - pos.y;
         const groundStep = result.grounded && stepUp > 0 && stepUp <= stepHeight;
@@ -131,13 +164,14 @@ export class PhysicsWorld {
   private canStand(pos: THREE.Vector3, radius: number, height: number, y: number) {
     const min = new THREE.Vector3(pos.x - radius, y + 0.01, pos.z - radius);
     const max = new THREE.Vector3(pos.x + radius, y + height, pos.z + radius);
-    return !this.colliders.some(c => this.overlaps(min, max, c));
+    return !this.near(min.x, max.x, min.z, max.z).some(c => this.overlaps(min, max, c));
   }
 
   /** Ray vs all colliders + ground plane. */
   raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist = 200): RayHit | null {
     let best: RayHit | null = null;
-    for (const c of this.colliders) {
+    const ex = origin.x + dir.x * maxDist, ez = origin.z + dir.z * maxDist;
+    for (const c of this.near(Math.min(origin.x, ex), Math.max(origin.x, ex), Math.min(origin.z, ez), Math.max(origin.z, ez))) {
       const h = rayBox(origin, dir, c.min, c.max, maxDist);
       if (h && (!best || h.t < best.distance)) {
         best = { distance: h.t, point: origin.clone().addScaledVector(dir, h.t), normal: h.n, collider: c };

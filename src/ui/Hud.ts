@@ -524,6 +524,14 @@ export class Hud {
     g.restore();
   }
 
+  private pips = 5;
+  /** One alive mark per player on each side. */
+  private setPips(n: number) {
+    if (n === this.pips) return;
+    this.pips = n;
+    for (const el of this.root.querySelectorAll('.alive-pips')) el.innerHTML = '<i></i>'.repeat(n);
+  }
+
   update(
     dt: number,
     opts: {
@@ -546,6 +554,7 @@ export class Hud {
       ctAliveCount?: number;
       zoneName?: string;
       radarScale?: number;
+      teamSize?: number;
       sites?: { id: 'A' | 'B'; x: number; z: number }[];
       frameTimeMs?: number;
     },
@@ -566,6 +575,7 @@ export class Hud {
     } else this.tScoreEl.textContent = '0';
 
     // Update alive icons based on standing soldiers
+    this.setPips(opts.teamSize ?? 5);
     const tPips = this.root.querySelectorAll('.t-pips i');
     tPips.forEach((el, idx) => el.classList.toggle('on', idx < opts.tAliveCount));
     if (opts.ctAliveCount !== undefined) {

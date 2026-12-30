@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { firCrown, leafCrown, palmCrown } from './Foliage';
+import { firCrown, leafCrown } from './Foliage';
 import { PhysicsWorld } from '../engine/Physics';
 import type { WeaponId } from '../weapons/WeaponDefs';
 import type { TextureKind } from '../textures/ProceduralTextures';
@@ -183,19 +183,6 @@ export function snowfall(b: MapBuilder) {
 }
 
 // ================= MORE MAPS (desert town, snowy base, green valley, city street) =================
-
-/** Palm tree: curved trunk + fronds. `collide` gives the trunk a collider inside the play area. */
-export function palm(b: MapBuilder, x: number, z: number, h = 6, collide = true) {
-  if (collide) trunkCollider(b, x, z);
-  const bark = mat(0x7a5a3a, { roughness: 0.95 });
-  const lean = 0.25;
-  for (let i = 0; i < 6; i++) {
-    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.17 - i * 0.012, 0.2 - i * 0.012, h / 6 + 0.05, 7), bark);
-    seg.position.set(x + Math.sin(i / 6 * lean * 4) * 0.25 * i / 6, h / 12 + i * h / 6, z); b.group.add(seg);
-  }
-  const crown = palmCrown(Math.round(x * 7 + z * 13 + 5000));
-  crown.position.set(x + 0.2, h - 0.1, z); b.group.add(crown);
-}
 
 /** Leafy tree for the green valley. */
 export function tree(b: MapBuilder, x: number, z: number, h = 6, collide = false) {

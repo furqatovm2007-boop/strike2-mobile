@@ -5,7 +5,8 @@ import { makeSkyTexture } from '../textures/ProceduralTextures';
 import { createTacticalSoldier, type HitZone, type TacticalSoldier } from '../characters/ProceduralSoldier';
 import type { BotWaypoint, BuiltMap, GameModeId, MapId, MapMeta, SpawnPoint } from './MapBuilder';
 import { AssetLoader } from '../engine/AssetLoader';
-import { KHIVA_META, ZOMIN_META, buildKhiva, buildZomin } from './TownMaps';
+import { PORT_META, TERMINAL_META, buildPort, buildTerminal } from './BigMaps';
+import { VILLAGE_META, buildVillage } from './TownMaps';
 import { AQUA_META, DUEL_META, buildAqua, buildDuelDeck } from './FunMaps';
 import { SILK_META, DAM_META, LODGE_META, buildSilk, buildDam, buildLodge } from './CompMaps';
 import type { ColorGradePreset } from '../engine/PostFX';
@@ -59,8 +60,9 @@ export const GAME_MODES: GameModeMeta[] = [
 
 /** Per-map HDRI IBL + filmic color-grade profiles. */
 const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; grade: ColorGradePreset }> = {
-  khiva: { hdri: 'day', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.98], contrast: 1.03, saturation: 1.05, vignette: 0.08, bloomScale: 0.7 } },
-  zomin: { hdri: 'field', envIntensity: 1.0, grade: { tint: [1.01, 1.0, 0.99], contrast: 1.03, saturation: 1.04, vignette: 0.07, bloomScale: 0.65 } },
+  port: { hdri: 'sunset', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.98], contrast: 1.03, saturation: 1.04, vignette: 0.08, bloomScale: 0.75 } },
+  terminal: { hdri: 'day', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.03, saturation: 1.02, vignette: 0.07, bloomScale: 0.7 } },
+  village: { hdri: 'field', envIntensity: 1.0, grade: { tint: [1.01, 1.0, 0.99], contrast: 1.03, saturation: 1.04, vignette: 0.07, bloomScale: 0.65 } },
   aqua: { hdri: 'day', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.03, saturation: 1.05, vignette: 0.06, bloomScale: 0.6 } },
   duel_deck: { hdri: 'sunset', envIntensity: 1.0, grade: { tint: [1.02, 0.99, 1.01], contrast: 1.04, saturation: 1.04, vignette: 0.1, bloomScale: 0.9 } },
   silk: { hdri: 'day', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.98], contrast: 1.03, saturation: 1.03, vignette: 0.08, bloomScale: 0.75 } },
@@ -70,19 +72,21 @@ const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; g
 
 export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
   switch (mapId) {
-    case 'zomin': return buildZomin(physics);
+    case 'terminal': return buildTerminal(physics);
+    case 'village': return buildVillage(physics);
     case 'aqua': return buildAqua(physics);
     case 'duel_deck': return buildDuelDeck(physics);
     case 'silk': return buildSilk(physics);
     case 'dam': return buildDam(physics);
     case 'lodge': return buildLodge(physics);
-    default: return buildKhiva(physics);
+    default: return buildPort(physics);
   }
 }
 
 export const MAP_METAS: MapMeta[] = [
-  KHIVA_META,
-  ZOMIN_META,
+  PORT_META,
+  TERMINAL_META,
+  VILLAGE_META,
   AQUA_META,
   DUEL_META,
   SILK_META,
@@ -216,7 +220,7 @@ function makeNameTag(name: string, team: 'ct' | 't') {
  */
 export class MapManager {
   currentMap: BuiltMap | null = null;
-  currentMapId: MapId = 'khiva';
+  currentMapId: MapId = 'port';
   currentModeId: GameModeId = 'defusal';
   readonly targets: BotTarget[] = [];
 
@@ -281,6 +285,17 @@ export class MapManager {
     return { ...spawn };
   }
 
+  /** Shadows follow the player and small props far away are not drawn. */
+  private updateBigMap(map: BuiltMap, menuMode: boolean) {
+    const p = this.engine.camera.position;
+    if (menuMode) this.engine.followShadow(map.orbitCenter, map.meta.shadowHalfW);
+    else this.engine.followShadow(p, 34);
+    for (const o of map.group.getObjectByName('s2_map_dressing')?.children ?? []) {
+      const f = o.userData.farTile as [number, number] | undefined;
+      if (f) o.visible = menuMode || Math.hypot(f[0] - p.x, f[1] - p.z) < 75;
+    }
+  }
+
   private stepPos = new THREE.Vector3();
   private stepDelta = new THREE.Vector3();
   /**
@@ -305,7 +320,7 @@ export class MapManager {
 
   private applyAtmosphere(a: MapMeta['atmo'], mapId: MapId) {
     const e = this.engine;
-    const profile = MAP_VISUAL_PROFILES[mapId] ?? MAP_VISUAL_PROFILES.khiva;
+    const profile = MAP_VISUAL_PROFILES[mapId] ?? MAP_VISUAL_PROFILES.port;
 
     e.scene.background = makeSkyTexture(a?.sky);
     e.setMapEnvironment(profile.hdri, a?.sky, profile.envIntensity, a?.sun?.pos ?? [32, 54, 24]);
@@ -342,7 +357,7 @@ export class MapManager {
       const mine = built.botRoutes.filter(r => r.team === this.playerTeam), foes = built.botRoutes.filter(r => r.team !== this.playerTeam);
       routes = [...mine.slice(0, this.duelSize - 1), ...foes.slice(0, this.duelSize)];
     } else if (modeId !== 'practice' && modeId !== 'gungame' && this.playerTeam === 't') {
-      const ts = built.botRoutes.filter(r => r.team === 't').slice(0, 4);
+      const ts = built.botRoutes.filter(r => r.team === 't').slice(0, (built.meta.teamSize ?? 5) - 1);
       const cts = built.botRoutes.filter(r => r.team === 'ct');
       routes = [...ts, ...cts, { ...cts[0], variant: cts[0].variant + 1 }];
     }
@@ -627,6 +642,7 @@ export class MapManager {
 
   update(dt: number, time: number, playerPos?: THREE.Vector3, menuMode = false) {
     this.currentMap?.tick?.(dt, time, this.engine.camera.position);
+    if (this.currentMap?.meta.teamSize) this.updateBigMap(this.currentMap, menuMode);
     for (const t of this.targets) {
       const s = t.soldier;
       if (t.remoteId) {

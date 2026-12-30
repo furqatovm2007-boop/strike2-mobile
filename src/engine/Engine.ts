@@ -151,6 +151,20 @@ export class Engine {
     sc.updateProjectionMatrix();
   }
 
+  private shadowOff = new THREE.Vector3();
+  /** Big maps: a tight, sharp shadow area that moves with the player, snapped to whole texels so edges don't crawl. */
+  followShadow(p: THREE.Vector3, half: number) {
+    const sc = this.sun.shadow.camera, t = this.sun.target.position;
+    const off = this.shadowOff.copy(this.sun.position).sub(t);
+    if (sc.right !== half) this.fitShadowFrustum(half, half, 1, off.length() + 90);
+    const texel = (half * 2) / this.sun.shadow.mapSize.x;
+    const z = off.clone().normalize(), x = new THREE.Vector3(0, 1, 0).cross(z).normalize(), y = z.clone().cross(x);
+    const snap = (v: number) => Math.round(v / texel) * texel;
+    t.copy(x.multiplyScalar(snap(p.dot(x)))).add(y.multiplyScalar(snap(p.dot(y)))).add(z.clone().multiplyScalar(p.dot(z)));
+    this.sun.position.copy(t).add(off);
+    this.sun.target.updateMatrixWorld();
+  }
+
   /** Adds a crisp FOV impulse (in degrees) for weapon recoil impact. */
   punchFov(degrees: number) {
     this.fovPunch = Math.min(6.5, this.fovPunch + degrees);

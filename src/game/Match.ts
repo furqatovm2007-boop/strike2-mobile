@@ -212,6 +212,9 @@ export class Match {
     if (this.mode === 'tdm' && this.phase === 'live' && killerSide && killerSide !== victimSide) this.score[killerSide]++;
   }
 
+  /** Big maps get longer rounds and a longer fuse, since the walks are longer. */
+  private get slow() { return this.d.mapMgr.currentMap?.meta.teamSize ? 1.4 : 1; }
+
   private teamAlive(side: Side) {
     let n = 0;
     for (const t of this.d.mapMgr.targets) if (t.soldier.team === side && t.downTimer <= 0) n++;
@@ -471,7 +474,7 @@ export class Match {
     if (this.phase === 'freeze') {
       if (lead && this.phaseLeft <= 0) {
         this.phase = 'live';
-        this.phaseLeft = this.mode === 'duel' ? DUEL_ROUND_TIME : ROUND_TIME;
+        this.phaseLeft = this.mode === 'duel' ? DUEL_ROUND_TIME : ROUND_TIME * this.slow;
         mm.frozen = false;
         AudioEngine.playRadio('round_start');
         this.broadcast();
@@ -576,7 +579,7 @@ export class Match {
     this.bombPos.copy(at);
     this.setBomb('planted', null);
     this.phase = 'planted';
-    this.phaseLeft = BOMB_TIME;
+    this.phaseLeft = Math.round(BOMB_TIME * this.slow);
     this.plantedBy = 't';
     this.beepT = 0;
     this.plantProgress = 0;
@@ -588,7 +591,7 @@ export class Match {
   private plantedAlert() {
     AudioEngine.playRadio('bomb_planted');
     const site = this.siteAt(this.bombPos)?.id ?? '';
-    this.showBanner('BOMB PLANTED', `Site ${site} · ${BOMB_TIME} seconds`, 2.5, 't');
+    this.showBanner('BOMB PLANTED', `Site ${site} · ${Math.round(BOMB_TIME * this.slow)} seconds`, 2.5, 't');
     this.beepT = 0;
     this.remoteAct = null;
   }
@@ -739,9 +742,9 @@ export class Match {
       this.infectT -= dt;
       if (before > 3 && this.infectT <= 3) this.d.toast('☣ 3…');
       if (this.infectT <= 0) {
-        // Two random humans turn
+        // Two random humans turn (three on a big map)
         const humans = bots.filter(t => !t.zombie && t.downTimer <= 0).sort(() => Math.random() - 0.5);
-        for (const h of humans.slice(0, Math.min(2, Math.max(1, humans.length - 1)))) mm.infect(h);
+        for (const h of humans.slice(0, Math.min(mm.currentMap?.meta.teamSize ? 3 : 2, Math.max(1, humans.length - 1)))) mm.infect(h);
         this.d.toast('☣ THE INFECTION HAS STARTED · RUN!');
         AudioEngine.playRadio('round_start');
       }

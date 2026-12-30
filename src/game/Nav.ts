@@ -78,7 +78,7 @@ export class NavGraph {
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
       const x = b.minX + 1 + c * STEP, z = b.minZ + 1 + r * STEP;
       const levels = new Set<number>([0]);
-      for (const col of this.physics.colliders) {
+      for (const col of this.physics.near(x, x, z, z)) {
         if (x >= col.min.x && x <= col.max.x && z >= col.min.z && z <= col.max.z && col.max.y < 9) levels.add(Math.round(col.max.y * 100) / 100);
       }
       const list: number[] = [];
@@ -122,7 +122,7 @@ export class NavGraph {
   /** A bot-sized body standing at (x, y, z) touches no wall. */
   private fits(x: number, y: number, z: number) {
     const R = 0.35;
-    for (const c of this.physics.colliders) {
+    for (const c of this.physics.near(x - R, x + R, z - R, z + R)) {
       if (x + R > c.min.x && x - R < c.max.x && z + R > c.min.z && z - R < c.max.z && y + 0.3 < c.max.y && y + 1.7 > c.min.y) return false;
     }
     return true;
@@ -183,19 +183,29 @@ export class NavGraph {
     if (s < 0 || g < 0) return [to.clone()];
     const dist = new Array(this.nodes.length).fill(Infinity);
     const prev = new Array(this.nodes.length).fill(-1);
-    const open = new Set<number>([s]);
-    dist[s] = 0;
-    while (open.size) {
-      let cur = -1, cf = Infinity;
-      for (const n of open) {
-        const f = dist[n] + this.nodes[n].distanceTo(this.nodes[g]);
-        if (f < cf) { cf = f; cur = n; }
+    // Binary heap of [estimate, node]; stale entries are skipped when popped
+    const heap: [number, number][] = [[0, s]], done = new Uint8Array(this.nodes.length);
+    const push = (f: number, n: number) => {
+      let i = heap.push([f, n]) - 1;
+      while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; }
+    };
+    const pop = () => {
+      const top = heap[0], last = heap.pop()!;
+      if (heap.length) {
+        heap[0] = last;
+        for (let i = 0; ;) { let m = i; for (const k of [2 * i + 1, 2 * i + 2]) if (k < heap.length && heap[k][0] < heap[m][0]) m = k; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; }
       }
-      open.delete(cur);
+      return top[1];
+    };
+    dist[s] = 0;
+    while (heap.length) {
+      const cur = pop();
+      if (done[cur]) continue;
+      done[cur] = 1;
       if (cur === g) break;
       for (const nb of this.links[cur]) {
         const nd = dist[cur] + this.nodes[cur].distanceTo(this.nodes[nb]);
-        if (nd < dist[nb]) { dist[nb] = nd; prev[nb] = cur; open.add(nb); }
+        if (nd < dist[nb]) { dist[nb] = nd; prev[nb] = cur; push(nd + this.nodes[nb].distanceTo(this.nodes[g]), nb); }
       }
     }
     const out: THREE.Vector3[] = [];

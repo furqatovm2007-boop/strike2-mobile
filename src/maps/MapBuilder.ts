@@ -3,7 +3,7 @@ import { PhysicsWorld, type Collider } from '../engine/Physics';
 import type { WeaponId } from '../weapons/WeaponDefs';
 import { texturedMaterial, type TextureKind, type SkyStyle } from '../textures/ProceduralTextures';
 
-export type MapId = 'khiva' | 'zomin' | 'silk' | 'dam' | 'lodge' | 'aqua' | 'duel_deck';
+export type MapId = 'port' | 'terminal' | 'village' | 'silk' | 'dam' | 'lodge' | 'aqua' | 'duel_deck';
 
 /** Per-map light and sky. Anything left out keeps the default sunny desert look. */
 export interface Atmosphere {
@@ -71,6 +71,8 @@ export interface MapMeta {
   fogColor: number;
   fogDensity: number;
   atmo?: Atmosphere;
+  /** Players per side on the big maps (5 when left out). */
+  teamSize?: number;
   /** Lobby card accent (CSS colour). */
   accent?: string;
   previewRects: PreviewRect[];
