@@ -11,9 +11,12 @@
     "preview": "vite preview --host"
   },
   "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
     "peerjs": "^1.5.5"
   },
   "devDependencies": {
+    "@capacitor/cli": "^7.6.11",
     "@types/three": "^0.188.0",
     "three": "^0.188.0",
     "typescript": "^5.9.0",

@@ -1,0 +1,8 @@
+{
+  "appId": "uz.strike2.mobile",
+  "appName": "Strike 2",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#0b0e13"
+  }
+}

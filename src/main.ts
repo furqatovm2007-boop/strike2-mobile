@@ -1067,3 +1067,12 @@ engine.start();
 if (new URLSearchParams(location.search).has('debug')) {
   (window as unknown as { __s2: unknown }).__s2 = { viewmodel, engine, player, mapMgr, effects, input, AssetLoader, startMatch, syncWeaponUi, WEAPONS, createTacticalSoldier, online, onlineGame, life, eco, buyMenu, home, hud, THREE, match };
 }
+
+// ---------- Installable app (PWA): offline start + "Add to Home screen" ----------
+// Only on the real website (https): not inside the Android app, where the files are already on the phone, nor on local test servers.
+if (location.protocol === 'https:' && location.hostname !== 'localhost' && 'serviceWorker' in navigator
+  && !(window as { Capacitor?: unknown }).Capacitor) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => { /* the game works without it */ });
+  });
+}

@@ -31,3 +31,16 @@ npm start        # serve dist/ with server.js
 - 3D models go in `public/models/` — see [MODELS_GUIDE.md](MODELS_GUIDE.md).
 - Turning a raw `.glb` into a mobile-ready weapon: [tools/weapon-pipeline](tools/weapon-pipeline/README.md).
 - Third-party asset credits: [CREDITS.md](CREDITS.md).
+
+## Install on a phone
+
+**Android app (APK):** open
+https://github.com/furqatovm2007-boop/strike2-mobile/releases/download/android/strike2-mobile.apk
+on the phone, then open the downloaded file and allow "install unknown apps" for your browser when Android asks.
+A new APK is built automatically on every push to `main` (`.github/workflows/android.yml`) and installs over the old one.
+
+**Any phone (iPhone too):** open the website, then use the browser menu → *Add to Home screen* (Safari: Share → *Add to Home Screen*).
+It opens full screen with its own icon and starts without internet after the first visit.
+
+Build the APK yourself: `npm run build && npx cap sync android`, then open `android/` in Android Studio
+(or run `./gradlew assembleDebug` inside `android/`).
