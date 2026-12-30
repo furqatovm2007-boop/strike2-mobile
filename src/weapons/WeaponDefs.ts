@@ -293,7 +293,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
 };
 
-export const WEAPON_LIST = Object.keys(WEAPONS) as WeaponId[];
+/** Weapons kept out of the shop, loadout and gun game: they have no uploaded model (drawn in code only). */
+export const HIDDEN_WEAPONS = new Set<WeaponId>(['m249', 'negev', 'mp7', 'p90', 'scar20', 'r8']);
+export const WEAPON_LIST = (Object.keys(WEAPONS) as WeaponId[]).filter(id => !HIDDEN_WEAPONS.has(id));
 
 /** Category of a weapon (explicit, or derived from its slot). */
 export function weaponCategory(id: WeaponId): WeaponCategory {

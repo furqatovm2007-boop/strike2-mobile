@@ -16,6 +16,7 @@
  */
 
 import fs from 'node:fs/promises';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -30,22 +31,23 @@ const HEADERS = {
   'User-Agent': 'Strike2MobileAssetFetcher/1.0 (+https://polyhaven.com/our-api)',
 };
 
+// Each entry: file name used by the game, then Poly Haven ids to try in order.
 const HDRIS = [
-  'goegap',
-  'cannon',
-  'ferndale_studio_01',
-  'snowy_field',
-  'kloppenheim_06',
-  'twilight_sunset',
+  { id: 'goegap', try: ['goegap', 'kloofendal_48d_partly_cloudy_puresky'] },
+  { id: 'cannon', try: ['cannon', 'industrial_sunset_02_puresky'] },
+  { id: 'ferndale_studio_01', try: ['ferndale_studio_01', 'studio_small_08'] },
+  { id: 'snowy_field', try: ['snowy_field', 'snowy_park_01', 'snow_field'] },
+  { id: 'kloppenheim_06', try: ['kloppenheim_06', 'kloppenheim_06_puresky'] },
+  { id: 'twilight_sunset', try: ['twilight_sunset', 'evening_road_01_puresky'] },
 ];
 
 const POLYHAVEN_TEXTURES = [
-  { folder: 'sandstone',        id: 'plaster_stone_wall_02' },
-  { folder: 'concrete',         id: 'concrete_wall_008' },
-  { folder: 'corrugated_metal', id: 'rusty_corrugated_iron' },
-  { folder: 'snow',             id: 'snow_02' },
-  { folder: 'tiles',            id: 'square_tiles_03' },
-  { folder: 'wood_planks',      id: 'wood_planks' },
+  { folder: 'sandstone',        id: ['plaster_stone_wall_02', 'sandstone_blocks_08', 'castle_wall_slates'] },
+  { folder: 'concrete',         id: ['concrete_wall_008', 'concrete_wall_006', 'concrete_floor_02'] },
+  { folder: 'corrugated_metal', id: ['corrugated_iron', 'rusty_corrugated_iron', 'corrugated_iron_02'] },
+  { folder: 'snow',             id: ['snow_02', 'snow_01', 'snow_field_aerial'] },
+  { folder: 'tiles',            id: ['square_tiles_03', 'floor_tiles_06', 'square_floor_tiles'] },
+  { folder: 'wood_planks',      id: ['wood_planks', 'wood_planks_grey', 'old_planks_02'] },
 ];
 
 // Reuse already-downloaded folders locally to keep total player download small.
@@ -55,11 +57,17 @@ const TEXTURE_ALIASES = [
 ];
 
 const AMBIENTCG_TEXTURES = [
-  { folder: 'sand_floor', id: 'Ground054' },
-  { folder: 'plaster',    id: 'PaintedPlaster001' },
-  { folder: 'brick',      id: 'Bricks053' },
-  { folder: 'asphalt',    id: 'Asphalt026C' },
+  { folder: 'sand_floor', id: ['Ground054', 'Ground037', 'Ground049A'] },
+  { folder: 'plaster',    id: ['PaintedPlaster001', 'PaintedPlaster017', 'Plaster001'] },
+  { folder: 'brick',      id: ['Bricks053', 'Bricks076C', 'Bricks059'] },
+  { folder: 'asphalt',    id: ['Asphalt026C', 'Asphalt025C', 'Asphalt031'] },
 ];
+
+const LOG_FILE = path.join(ROOT, 'fetch-assets.log');
+function log(line) {
+  console.log(line);
+  try { appendFileSync(LOG_FILE, line + '\n'); } catch { /* ignore */ }
+}
 
 const stats = {
   hdriBytes: 0,
@@ -72,17 +80,32 @@ function fmtMB(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+/** fetch with a timeout and up to 3 tries; the error names the URL and the real cause. */
+async function fetchRetry(url, tries = 3) {
+  let last;
+  for (let i = 1; i <= tries; i++) {
+    try {
+      const res = await fetch(url, { headers: HEADERS, redirect: 'follow', signal: AbortSignal.timeout(90_000) });
+      if (res.status === 404) throw Object.assign(new Error(`not found (404): ${url}`), { fatal: true });
+      if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+      return res;
+    } catch (err) {
+      last = err;
+      if (err.fatal) break;
+      const cause = err.cause?.code || err.cause?.message || '';
+      last = new Error(`${err.message}${cause ? ` (${cause})` : ''}`);
+      if (i < tries) await new Promise(r => setTimeout(r, 1500 * i));
+    }
+  }
+  throw last;
+}
+
 async function fetchJson(url) {
-  const res = await fetch(url, { headers: HEADERS });
-  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-  return res.json();
+  return (await fetchRetry(url)).json();
 }
 
 async function downloadBuffer(url) {
-  const res = await fetch(url, { headers: HEADERS });
-  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-  const arr = await res.arrayBuffer();
-  return Buffer.from(arr);
+  return Buffer.from(await (await fetchRetry(url)).arrayBuffer());
 }
 
 async function writeAsset(filePath, buf, bucket) {
@@ -135,100 +158,104 @@ function extractZipEntries(zipBuf) {
   return entries;
 }
 
+/** Tries each id in turn; returns the first that works, or throws the collected errors. */
+async function firstWorking(ids, fn) {
+  const errors = [];
+  for (const id of ids) {
+    try { return { id, result: await fn(id) }; }
+    catch (err) { errors.push(`${id}: ${err.message}`); }
+  }
+  throw new Error(errors.join(' | '));
+}
+
 async function fetchHDRIs() {
-  console.log('\n[1/3] Fetching 6 CC0 1K HDRIs from Poly Haven...');
-  for (const id of HDRIS) {
-    const outPath = path.join(HDRI_DIR, `${id}.hdr`);
+  log('\n[1/3] HDR skies from Poly Haven...');
+  for (const h of HDRIS) {
+    const outPath = path.join(HDRI_DIR, `${h.id}.hdr`);
     try {
-      const data = await fetchJson(`https://api.polyhaven.com/files/${id}`);
-      const hdrUrl = data?.hdri?.['1k']?.hdr?.url;
-      if (!hdrUrl) throw new Error('1k.hdr URL not found in API response');
-      const buf = await downloadBuffer(hdrUrl);
+      const { id, result: buf } = await firstWorking(h.try, async id => {
+        const data = await fetchJson(`https://api.polyhaven.com/files/${id}`);
+        const url = data?.hdri?.['1k']?.hdr?.url;
+        if (!url) throw new Error('no 1k .hdr in API response');
+        return downloadBuffer(url);
+      });
       await writeAsset(outPath, buf, 'hdri');
-      stats.ok.push(`hdri/${id}.hdr (${fmtMB(buf.length)})`);
-      console.log(`  OK  hdri/${id}.hdr — ${fmtMB(buf.length)}`);
+      stats.ok.push(`hdri/${h.id}.hdr`);
+      log(`  OK   hdri/${h.id}.hdr (${id}) — ${fmtMB(buf.length)}`);
     } catch (err) {
-      stats.failed.push(`hdri/${id}.hdr — ${err.message}`);
-      console.log(`  FAIL hdri/${id}.hdr — ${err.message}`);
+      stats.failed.push(`hdri/${h.id}.hdr — ${err.message}`);
+      log(`  FAIL hdri/${h.id}.hdr — ${err.message}`);
     }
   }
 }
 
-async function fetchPolyHavenTexture(folder, id) {
+const PH_MAPS = [
+  { file: 'albedo.jpg', keys: ['Diffuse', 'diff', 'Color', 'Albedo'] },
+  { file: 'normal.jpg', keys: ['nor_gl', 'Normal', 'nor'] },
+  { file: 'roughness.jpg', keys: ['Rough', 'rough', 'Roughness'] },
+  { file: 'ao.jpg', keys: ['AO', 'ao', 'AmbientOcclusion'] },
+  { file: 'metalness.jpg', keys: ['Metal', 'metal', 'Metalness'] },
+];
+
+async function fetchPolyHavenTexture(folder, ids) {
   const outDir = path.join(TEX_DIR, folder);
   try {
-    const data = await fetchJson(`https://api.polyhaven.com/files/${id}`);
-    const mapSpec = [
-      { key: 'Diffuse', file: 'albedo.jpg', candidates: ['Diffuse', 'Color', 'Albedo'] },
-      { key: 'nor_gl',  file: 'normal.jpg', candidates: ['nor_gl', 'Normal'] },
-      { key: 'Rough',   file: 'roughness.jpg', candidates: ['Rough', 'Roughness'] },
-      { key: 'AO',      file: 'ao.jpg', candidates: ['AO', 'AmbientOcclusion'] },
-      { key: 'Metal',   file: 'metalness.jpg', candidates: ['Metal', 'Metalness'] },
-    ];
-
-    let folderBytes = 0;
-    let saved = 0;
-    for (const m of mapSpec) {
-      let url = null;
-      for (const c of m.candidates) {
-        const node = data?.[c]?.['1k'];
-        if (node?.jpg?.url) { url = node.jpg.url; break; }
-        if (node?.png?.url) { url = node.png.url; break; }
+    const { id, result } = await firstWorking(ids, async id => {
+      const data = await fetchJson(`https://api.polyhaven.com/files/${id}`);
+      const files = [];
+      for (const m of PH_MAPS) {
+        let url = null;
+        for (const k of m.keys) {
+          const node = data?.[k]?.['1k'];
+          url = node?.jpg?.url || node?.png?.url || null;
+          if (url) break;
+        }
+        if (url) files.push({ file: m.file, url });
       }
-      if (!url) continue;
-      const buf = await downloadBuffer(url);
-      await writeAsset(path.join(outDir, m.file), buf, 'tex');
-      folderBytes += buf.length;
-      saved++;
-    }
-    if (saved === 0) throw new Error('No 1k map URLs found');
-    stats.ok.push(`textures/${folder}/ (${saved} maps, ${fmtMB(folderBytes)})`);
-    console.log(`  OK  textures/${folder}/ (${saved} maps) — ${fmtMB(folderBytes)}`);
+      if (!files.some(f => f.file === 'albedo.jpg')) throw new Error('no 1k colour map in API response');
+      const out = [];
+      for (const f of files) out.push({ file: f.file, buf: await downloadBuffer(f.url) });
+      return out;
+    });
+    let bytes = 0;
+    for (const f of result) { await writeAsset(path.join(outDir, f.file), f.buf, 'tex'); bytes += f.buf.length; }
+    stats.ok.push(`textures/${folder}/`);
+    log(`  OK   textures/${folder}/ (${id}, ${result.length} maps) — ${fmtMB(bytes)}`);
   } catch (err) {
-    stats.failed.push(`textures/${folder}/ (${id}) — ${err.message}`);
-    console.log(`  FAIL textures/${folder}/ (${id}) — ${err.message}`);
+    stats.failed.push(`textures/${folder}/ — ${err.message}`);
+    log(`  FAIL textures/${folder}/ — ${err.message}`);
   }
 }
 
-async function fetchAmbientCGTexture(folder, id) {
+async function fetchAmbientCGTexture(folder, ids) {
   const outDir = path.join(TEX_DIR, folder);
   try {
-    const apiUrl = `https://ambientcg.com/api/v2/full_json?id=${encodeURIComponent(id)}&include=downloadData`;
-    const data = await fetchJson(apiUrl);
-    const asset = data?.foundAssets?.[0];
-    const downloads = asset?.downloadFolders?.default?.downloadFiletypeCategories?.zip?.downloads ?? [];
-    const pick = downloads.find(d => d.attribute === '1K-JPG')
-      || downloads.find(d => /1K.*JPG/i.test(d.attribute || ''))
-      || downloads.find(d => /1K.*PNG/i.test(d.attribute || ''));
-
-    const zipUrl = pick?.downloadLink || pick?.rawLink;
-    if (!zipUrl) throw new Error('No 1K-JPG ZIP download link found');
-
-    const zipBuf = await downloadBuffer(zipUrl);
-    const entries = extractZipEntries(zipBuf);
-
-    let folderBytes = 0;
-    let saved = 0;
-    for (const e of entries) {
-      const lower = path.basename(e.name).toLowerCase();
-      if (!lower.endsWith('.jpg') && !lower.endsWith('.png')) continue;
-      let target = null;
-      if (lower.includes('_color.')) target = 'albedo.jpg';
-      else if (lower.includes('_normalgl.')) target = 'normal.jpg';
-      else if (lower.includes('_roughness.')) target = 'roughness.jpg';
-      else if (lower.includes('_ambientocclusion.')) target = 'ao.jpg';
-      else if (lower.includes('_metalness.')) target = 'metalness.jpg';
-      if (!target) continue;
-      await writeAsset(path.join(outDir, target), e.data, 'tex');
-      folderBytes += e.data.length;
-      saved++;
-    }
-    if (saved === 0) throw new Error('ZIP extracted but no matching PBR maps found');
-    stats.ok.push(`textures/${folder}/ (${saved} maps, ${fmtMB(folderBytes)})`);
-    console.log(`  OK  textures/${folder}/ (${saved} maps) — ${fmtMB(folderBytes)}`);
+    const { id, result } = await firstWorking(ids, async id => {
+      // Stable public download link for a 1K JPG set
+      const zipBuf = await downloadBuffer(`https://ambientcg.com/get?file=${encodeURIComponent(id)}_1K-JPG.zip`);
+      if (zipBuf.readUInt32LE(0) !== 0x04034b50) throw new Error('download is not a ZIP file');
+      const out = [];
+      for (const e of extractZipEntries(zipBuf)) {
+        const lower = path.basename(e.name).toLowerCase();
+        if (!/\.(jpg|png)$/.test(lower)) continue;
+        let target = null;
+        if (lower.includes('_color.')) target = 'albedo.jpg';
+        else if (lower.includes('_normalgl.')) target = 'normal.jpg';
+        else if (lower.includes('_roughness.')) target = 'roughness.jpg';
+        else if (lower.includes('_ambientocclusion.')) target = 'ao.jpg';
+        else if (lower.includes('_metalness.')) target = 'metalness.jpg';
+        if (target) out.push({ file: target, buf: e.data });
+      }
+      if (!out.some(f => f.file === 'albedo.jpg')) throw new Error('ZIP has no colour map');
+      return out;
+    });
+    let bytes = 0;
+    for (const f of result) { await writeAsset(path.join(outDir, f.file), f.buf, 'tex'); bytes += f.buf.length; }
+    stats.ok.push(`textures/${folder}/`);
+    log(`  OK   textures/${folder}/ (${id}, ${result.length} maps) — ${fmtMB(bytes)}`);
   } catch (err) {
-    stats.failed.push(`textures/${folder}/ (${id}) — ${err.message}`);
-    console.log(`  FAIL textures/${folder}/ (${id}) — ${err.message}`);
+    stats.failed.push(`textures/${folder}/ — ${err.message}`);
+    log(`  FAIL textures/${folder}/ — ${err.message}`);
   }
 }
 
@@ -237,55 +264,47 @@ async function copyAliases() {
     const srcDir = path.join(TEX_DIR, from);
     const dstDir = path.join(TEX_DIR, to);
     try {
-      const files = await fs.readdir(srcDir);
-      const imgs = files.filter(f => /\.(jpg|png|ktx2)$/i.test(f));
+      const imgs = (await fs.readdir(srcDir)).filter(f => /\.(jpg|png|ktx2)$/i.test(f));
       if (imgs.length === 0) continue;
       await fs.mkdir(dstDir, { recursive: true });
-      for (const f of imgs) {
-        await fs.copyFile(path.join(srcDir, f), path.join(dstDir, f));
-      }
-      console.log(`  COPY textures/${from}/ -> textures/${to}/ (${imgs.length} maps)`);
-    } catch {
-      // Source folder failed to download; skip silently.
-    }
+      for (const f of imgs) await fs.copyFile(path.join(srcDir, f), path.join(dstDir, f));
+      log(`  COPY textures/${from}/ -> textures/${to}/`);
+    } catch { /* source failed to download */ }
   }
 }
 
 async function main() {
-  console.log('Strike2 Mobile — CC0 Asset Fetcher');
+  writeFileSync(LOG_FILE, `Strike2 Mobile fetch-assets — ${new Date().toISOString()}\nNode ${process.version} on ${process.platform}\n`);
+  const major = Number(process.versions.node.split('.')[0]);
+  if (major < 18) {
+    log(`\nERROR: Node ${process.version} is too old. Install Node 20 or newer from https://nodejs.org and run again.`);
+    process.exit(1);
+  }
+  log('Strike2 Mobile — downloading free CC0 assets');
+  try {
+    await fetchRetry('https://api.polyhaven.com/types', 2);
+  } catch (err) {
+    log(`\nERROR: cannot reach api.polyhaven.com — ${err.message}`);
+    log('Check your internet connection (or VPN / firewall) and run again.');
+    process.exit(1);
+  }
+
   await fetchHDRIs();
-
-  console.log('\n[2/3] Fetching CC0 1K PBR textures (Poly Haven)...');
-  for (const t of POLYHAVEN_TEXTURES) {
-    await fetchPolyHavenTexture(t.folder, t.id);
-  }
-
-  console.log('\n[3/3] Fetching CC0 1K PBR textures (ambientCG)...');
-  for (const t of AMBIENTCG_TEXTURES) {
-    await fetchAmbientCGTexture(t.folder, t.id);
-  }
-
+  log('\n[2/3] Textures from Poly Haven...');
+  for (const t of POLYHAVEN_TEXTURES) await fetchPolyHavenTexture(t.folder, t.id);
+  log('\n[3/3] Textures from ambientCG...');
+  for (const t of AMBIENTCG_TEXTURES) await fetchAmbientCGTexture(t.folder, t.id);
   await copyAliases();
 
-  console.log('\n=== SUMMARY ===');
-  console.log(`Downloaded: ${stats.ok.length} items`);
-  console.log(`HDRIs total:    ${fmtMB(stats.hdriBytes)} (target <= 6 MB)`);
-  console.log(`Textures total: ${fmtMB(stats.texBytes)} (target <= 12 MB)`);
-  if (stats.failed.length > 0) {
-    console.log(`Failed (${stats.failed.length}):`);
-    for (const f of stats.failed) console.log(`  - ${f}`);
-  } else {
-    console.log('Failed: 0');
-  }
-
-  console.log('\nOptional CC0 rigged soldier model (public/models/soldier.glb):');
-  console.log('  1. Download a CC0 rigged humanoid GLB from Quaternius:');
-  console.log('     https://quaternius.com/packs/ultimatemodularcharacters.html (CC0)');
-  console.log('  2. Save one rigged character GLB as public/models/soldier.glb');
-  console.log('  (Without soldier.glb, Strike2 Mobile uses the classic BlockySoldier fallback.)\n');
+  log('\n=== SUMMARY ===');
+  log(`OK: ${stats.ok.length}   Failed: ${stats.failed.length}`);
+  log(`HDR skies: ${fmtMB(stats.hdriBytes)}   Textures: ${fmtMB(stats.texBytes)}`);
+  for (const f of stats.failed) log(`  - ${f}`);
+  log(`\nA full log was saved to ${LOG_FILE}`);
+  if (stats.ok.length === 0) process.exit(1);
 }
 
 main().catch(err => {
-  console.error('Fatal error:', err);
+  log(`Fatal error: ${err?.stack || err}`);
   process.exit(1);
 });

@@ -8,7 +8,7 @@ import { EffectsManager } from './engine/Effects';
 import { AssetLoader, WEAPON_FP_MODEL_KEY, type ModelKey } from './engine/AssetLoader';
 import { Settings } from './engine/Settings';
 import { ViewmodelController } from './weapons/Viewmodel';
-import { WEAPONS, weaponCategory, type WeaponId } from './weapons/WeaponDefs';
+import { WEAPONS, WEAPON_LIST, weaponCategory, type WeaponId } from './weapons/WeaponDefs';
 import { TouchControls } from './controls/TouchControls';
 import { DesktopControls } from './controls/DesktopControls';
 import { AudioEngine } from './audio/AudioEngine';
@@ -56,14 +56,14 @@ const eco = new Economy();
 const KIT: WeaponId[] = ['knife', 'zeus', 'frag', 'flash', 'smoke'];
 const GG_ORDER: WeaponId[] = [
   'mac10', 'mp9', 'bizon', 'ump45', 'mp5sd', 'nova', 'mag7', 'xm1014', 'galil', 'famas',
-  'mp7', 'p90', 'negev', 'm249', 'ak47', 'm4a4', 'm4a1s', 'sg553', 'aug', 'ssg08', 'awp', 'g3sg1', 'scar20',
-  'deagle', 'r8', 'fiveseven', 'tec9', 'p250', 'cz75', 'glock', 'knife',
+  'ak47', 'm4a4', 'm4a1s', 'sg553', 'aug', 'ssg08', 'awp', 'g3sg1',
+  'deagle', 'fiveseven', 'tec9', 'p250', 'cz75', 'glock', 'knife',
 ];
 
 function currentLoadout(): Loadout {
   const l = Settings.data.loadout ?? { primary: 'ak47', secondary: 'deagle' };
-  const okP = l.primary in WEAPONS && WEAPONS[l.primary].slot === 1;
-  const okS = l.secondary in WEAPONS && weaponCategory(l.secondary) === 'pistol';
+  const okP = WEAPON_LIST.includes(l.primary) && WEAPONS[l.primary].slot === 1;
+  const okS = WEAPON_LIST.includes(l.secondary) && weaponCategory(l.secondary) === 'pistol';
   return { primary: okP ? l.primary : 'ak47', secondary: okS ? l.secondary : 'deagle' };
 }
 
@@ -552,6 +552,9 @@ AssetLoader.preloadAll((done, total) => home.setProgress(total ? done / total : 
   placeShowcase();
   syncWeaponUi();
   home.setReady();
+  // Then fetch every other weapon model quietly, so bought guns appear as the real model straight away
+  const rest = WEAPON_LIST.map(w => WEAPON_FP_MODEL_KEY[w]).filter((k): k is ModelKey => !!k && !startupKeys.includes(k));
+  void AssetLoader.preloadAll(undefined, rest);
 });
 
 // Lobby menu callbacks

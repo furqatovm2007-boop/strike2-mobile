@@ -53,6 +53,8 @@ export class ViewmodelController {
   private inspectTimer = 0;
   private inspectDur = 2.3;
   private drawTimer = 0;
+  /** True while the held weapon's real model is still downloading: the gun stays lowered and hidden. */
+  private waitingModel = false;
   private drawDur = 0.28;
   private flashTimer = 0;
   private kickZ = 0;
@@ -113,15 +115,11 @@ export class ViewmodelController {
     const key = WEAPON_FP_MODEL_KEY[id];
     if (!key || AssetLoader.isSettled(key)) return; // drawn-in-code weapons have no model file
     AssetLoader.ensure(key).then(gltf => {
-      if (!gltf || !this.rigs.has(id)) return;
+      if (!this.rigs.has(id)) return;
       this.rigs.delete(id);
       if (this.activeId === id && this.currentRig) {
-        this.holder.remove(this.currentRig.root);
-        const rig = buildWeaponRig(id);
-        this.rigs.set(id, rig);
-        this.currentRig = rig;
-        this.holder.add(rig.root);
-        rig.anim?.play('Idle');
+        // Re-equip so the real model comes in with a normal draw instead of morphing in the hands
+        this.equip(id, true);
       }
     });
   }
@@ -189,6 +187,10 @@ export class ViewmodelController {
       rig = buildWeaponRig(id);
       this.rigs.set(id, rig);
     }
+    const key = WEAPON_FP_MODEL_KEY[id];
+    this.waitingModel = !!key && !AssetLoader.isSettled(key);
+    if (this.waitingModel) this.requestModel(id);
+    rig.root.visible = !this.waitingModel;
     this.activeId = id;
     this.slotChoices[WEAPONS[id].slot] = id;
     this.currentRig = rig;
@@ -305,7 +307,7 @@ export class ViewmodelController {
     if (opts.altFirePressed) this.triggerSecondary();
 
     this.fireCd = Math.max(0, this.fireCd - dt);
-    this.drawTimer = Math.max(0, this.drawTimer - dt);
+    this.drawTimer = this.waitingModel ? this.drawDur : Math.max(0, this.drawTimer - dt);
     this.inspectTimer = Math.max(0, this.inspectTimer - dt);
     this.meleeSlash = Math.max(0, this.meleeSlash - dt * 3.1);
     this.meleeHeavy = Math.max(0, this.meleeHeavy - dt * 1.65);
