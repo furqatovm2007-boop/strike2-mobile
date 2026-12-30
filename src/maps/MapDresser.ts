@@ -45,6 +45,8 @@ const BIOME_PALETTE: Record<MapId, {
   plain?: boolean;
   snow?: boolean;
 }> = {
+  salt:        { trim: 0xd9c19a, pipe: 0x5a4030, windowGlass: 0x2a201a, lampColor: 0xffd090, lampIntensity: 2.3, shrub: 0x7a7a42, plain: true },
+  coast:       { trim: 0xe9dfcb, pipe: 0x4f4a44, windowGlass: 0x1a2630, lampColor: 0xffcf8a, lampIntensity: 2.3, shrub: 0x5f8a3c, plain: true },
   silk:        { trim: 0xa08468, pipe: 0x4f4a46, windowGlass: 0x1a2630, lampColor: 0xffd9a0, lampIntensity: 2.3, shrub: 0x5f7038 },
   dam:         { trim: 0x929a9e, pipe: 0x3f6473, windowGlass: 0x1d2a38, lampColor: 0xe6f0ff, lampIntensity: 2.2, shrub: 0x4b6a3e },
   lodge:       { trim: 0x8b6a48, pipe: 0x4a5562, windowGlass: 0x2c2a26, lampColor: 0xffc880, lampIntensity: 2.6, shrub: 0xd9e3ee, snow: true },

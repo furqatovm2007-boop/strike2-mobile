@@ -21,7 +21,8 @@ npm start        # serve dist/ with server.js
 - **Slide:** press crouch while running (C / Ctrl on a keyboard); jumping out of it keeps the speed.
 - **Deagle Duel** (offline, 1v1 or 2v2): Deagle and knife only, 45 s rounds, first to 8; when time runs out the side with more health wins.
 - **Guns on the floor** (Aqua Hall): no shop there; walk over a gun to take your first one, press the TAKE button (or **E**) to swap. Guns return after 12 s.
-- 12 maps, all invented places of our own design. Six big 8v8 maps: Polar Lab (aurora, laboratory, ice cave), Lost Island
+- 14 maps, all invented places of our own design. Two classic-size bomb maps: Salt Town (desert traders' town with a dye works)
+  and Lemon Coast (stone harbour town with an olive press and a sea terrace). Six big 8v8 maps: Polar Lab (aurora, laboratory, ice cave), Lost Island
   (lighthouse, bunker, fishing village on the water), Neon District (rainy night city, metro, rooftops), Red Canyon
   (rope bridge, tunnels, mining town), Iron Port (cargo ship, container maze, warehouse) and Sky Terminal (two-floor hall, airliner cabin, hangar). Stone Village, Silk Factory, Storm Dam and Snow Lodge for 5v5 bomb matches;
   Aqua Hall (indoor water park) and Duel Deck (rooftop) for short fights.

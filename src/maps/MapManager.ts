@@ -1,3 +1,4 @@
+import { buildCoast, buildSalt, COAST_META, SALT_META } from './ClassicMaps';
 import * as THREE from 'three';
 import { Engine } from '../engine/Engine';
 import { PhysicsWorld } from '../engine/Physics';
@@ -62,6 +63,8 @@ export const GAME_MODES: GameModeMeta[] = [
 
 /** Per-map HDRI IBL + filmic color-grade profiles. */
 const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; grade: ColorGradePreset }> = {
+  salt: { hdri: 'day', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.97], contrast: 1.05, saturation: 1.05, vignette: 0.08, bloomScale: 0.6 } },
+  coast: { hdri: 'day', envIntensity: 1.0, grade: { tint: [1.01, 1.0, 0.99], contrast: 1.04, saturation: 1.08, vignette: 0.07, bloomScale: 0.6 } },
   polar: { hdri: 'aurora', envIntensity: 0.8, grade: { tint: [0.98, 1.0, 1.02], contrast: 1.04, saturation: 0.98, vignette: 0.1, bloomScale: 0.95 } },
   island: { hdri: 'day', envIntensity: 1.0, grade: { tint: [1.01, 1.0, 0.98], contrast: 1.03, saturation: 1.07, vignette: 0.07, bloomScale: 0.65 } },
   neon: { hdri: 'night', envIntensity: 1.0, grade: { tint: [0.98, 0.99, 1.04], contrast: 1.04, saturation: 1.12, vignette: 0.12, bloomScale: 1.25 } },
@@ -78,6 +81,8 @@ const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; g
 
 export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
   switch (mapId) {
+    case 'salt': return buildSalt(physics);
+    case 'coast': return buildCoast(physics);
     case 'polar': return buildPolar(physics);
     case 'island': return buildIsland(physics);
     case 'neon': return buildNeon(physics);
@@ -94,6 +99,8 @@ export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
 }
 
 export const MAP_METAS: MapMeta[] = [
+  SALT_META,
+  COAST_META,
   POLAR_META,
   ISLAND_META,
   NEON_META,
