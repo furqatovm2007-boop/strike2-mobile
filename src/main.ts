@@ -171,7 +171,7 @@ const matchEnd = document.createElement('div');
 matchEnd.className = 'match-end hidden';
 uiRoot.appendChild(matchEnd);
 let matchOver = false;
-let lastStart: { mode: GameModeId; map: MapId } = { mode: 'defusal', map: 'dustline' };
+let lastStart: { mode: GameModeId; map: MapId } = { mode: 'defusal', map: 'khiva' };
 function showMatchEnd(winner: 'ct' | 't' | null, score: { ct: number; t: number }) {
   matchOver = true;
   desktop.release();
@@ -615,7 +615,7 @@ function registerKill(headshot = false, victim?: (typeof mapMgr.targets)[number]
 }
 
 // Initial live 3D map backdrop behind the Play Menu
-const initSpawn = mapMgr.loadMap('dustline', 'defusal');
+const initSpawn = mapMgr.loadMap('khiva', 'defusal');
 player.spawn(initSpawn.x, initSpawn.y, initSpawn.z, initSpawn.yaw);
 syncWeaponUi();
 enterMenuMode();

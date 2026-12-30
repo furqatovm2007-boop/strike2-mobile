@@ -43,24 +43,13 @@ const BIOME_PALETTE: Record<MapId, {
   indoor?: boolean;
   snow?: boolean;
 }> = {
-  dustline:    { trim: 0xb99d77, pipe: 0x565a5e, windowGlass: 0x16222c, lampColor: 0xffd28a, lampIntensity: 2.2, shrub: 0x6d6b42 },
-  mirage_yard: { trim: 0xc2aa88, pipe: 0x595550, windowGlass: 0x182530, lampColor: 0xffd896, lampIntensity: 2.2, shrub: 0x736c46 },
-  bazaar:      { trim: 0xba8f64, pipe: 0x4f443b, windowGlass: 0x1a2029, lampColor: 0xffbe73, lampIntensity: 2.5, shrub: 0x5d6839 },
-  cargo_aim:   { trim: 0x6f7982, pipe: 0x49525a, windowGlass: 0x1d2b36, lampColor: 0xd9ecff, lampIntensity: 2.0, shrub: 0x5c6945 },
-  arena:       { trim: 0x7a8187, pipe: 0x474c52, windowGlass: 0x1b2630, lampColor: 0xe6f0ff, lampIntensity: 2.0, shrub: 0x596643 },
-  office:      { trim: 0x8f969e, pipe: 0x687078, windowGlass: 0x203242, lampColor: 0xf4f8ff, lampIntensity: 2.4, shrub: 0x3f6b43, indoor: true },
-  frost:       { trim: 0xcbd6e2, pipe: 0x4a5562, windowGlass: 0x1b2c3d, lampColor: 0xcde8ff, lampIntensity: 2.3, shrub: 0xd9e3ee, snow: true },
-  harbor:      { trim: 0x8e7c6a, pipe: 0x4e433c, windowGlass: 0x1e2c38, lampColor: 0xffb36b, lampIntensity: 2.6, shrub: 0x56643e },
-  railyard:    { trim: 0x5a616e, pipe: 0x393f4a, windowGlass: 0x131d2b, lampColor: 0xffd082, lampIntensity: 3.2, shrub: 0x48523d },
-  oasis:       { trim: 0xc8a878, pipe: 0x5a5550, windowGlass: 0x16222c, lampColor: 0xffd28a, lampIntensity: 2.2, shrub: 0x6b7a3a },
-  citadel:     { trim: 0xc6d0da, pipe: 0x4a5562, windowGlass: 0x1b2c3d, lampColor: 0xe8f0ff, lampIntensity: 2.3, shrub: 0xd9e3ee, snow: true },
-  valley:      { trim: 0x8b7a60, pipe: 0x4f4a44, windowGlass: 0x1a2630, lampColor: 0xffe0a0, lampIntensity: 2.2, shrub: 0x3f6b30 },
   silk:        { trim: 0xa08468, pipe: 0x4f4a46, windowGlass: 0x1a2630, lampColor: 0xffd9a0, lampIntensity: 2.3, shrub: 0x5f7038 },
   dam:         { trim: 0x929a9e, pipe: 0x3f6473, windowGlass: 0x1d2a38, lampColor: 0xe6f0ff, lampIntensity: 2.2, shrub: 0x4b6a3e },
   lodge:       { trim: 0x8b6a48, pipe: 0x4a5562, windowGlass: 0x2c2a26, lampColor: 0xffc880, lampIntensity: 2.6, shrub: 0xd9e3ee, snow: true },
+  khiva:       { trim: 0xc09a68, pipe: 0x5a5046, windowGlass: 0x16222c, lampColor: 0xffd28a, lampIntensity: 2.3, shrub: 0x6b7a3a },
+  zomin:       { trim: 0x8b7a60, pipe: 0x4f4a44, windowGlass: 0x1a2630, lampColor: 0xffc880, lampIntensity: 2.4, shrub: 0x3f6b30 },
   aqua:        { trim: 0xe4ecee, pipe: 0x8fa3aa, windowGlass: 0x2a5866, lampColor: 0xf2fbff, lampIntensity: 2.0, shrub: 0x3f7a43, indoor: true },
   duel_deck:   { trim: 0x6d6a78, pipe: 0x4a4854, windowGlass: 0x1a1d2e, lampColor: 0xffc890, lampIntensity: 3.0, shrub: 0x48523d, indoor: true },
-  downtown:    { trim: 0x8a9098, pipe: 0x4c535a, windowGlass: 0x1d2a38, lampColor: 0xffe2b0, lampIntensity: 2.4, shrub: 0x4b6a3e },
 };
 
 function addInstanced(
@@ -182,7 +171,7 @@ function isNearZoneOrSpawn(x: number, z: number, built: BuiltMap, minDist: numbe
  */
 export function dressAndBatchMap(built: BuiltMap, physics: PhysicsWorld) {
   const mapId = built.meta.id;
-  const pal = BIOME_PALETTE[mapId] ?? BIOME_PALETTE.dustline;
+  const pal = BIOME_PALETTE[mapId] ?? BIOME_PALETTE.khiva;
   const rand = makeRng(hashMapId(mapId));
 
   const decoGroup = new THREE.Group();

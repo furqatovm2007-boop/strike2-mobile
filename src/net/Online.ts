@@ -290,7 +290,7 @@ export class Online {
     });
   }
 
-  createParty(map: MapId = this.party?.map ?? 'dustline') {
+  createParty(map: MapId = this.party?.map ?? 'khiva') {
     this.leaveParty(true);
     this.party = { host: this.code, members: [{ id: this.code, name: this.name, team: 'ct', ag: this.agents, sk: this.skin }], map, killLimit: 30, inMatch: false, seed: 0, mode: this.party?.mode ?? 'tdm', minutes: this.party?.minutes ?? 10 };
     this.onChange?.();

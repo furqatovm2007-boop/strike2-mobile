@@ -1,5 +1,3 @@
-import { buildBazaar, buildOffice, buildArena, buildFrost, buildHarbor, buildRailyard, BAZAAR_META, OFFICE_META, ARENA_META, FROST_META, HARBOR_META, RAILYARD_META,
-  buildOasis, buildCitadel, buildValley, buildDowntown, OASIS_META, CITADEL_META, VALLEY_META, DOWNTOWN_META } from './NewMaps';
 import * as THREE from 'three';
 import { Engine } from '../engine/Engine';
 import { PhysicsWorld } from '../engine/Physics';
@@ -7,11 +5,9 @@ import { makeSkyTexture } from '../textures/ProceduralTextures';
 import { createTacticalSoldier, type HitZone, type TacticalSoldier } from '../characters/ProceduralSoldier';
 import type { BotWaypoint, BuiltMap, GameModeId, MapId, MapMeta, SpawnPoint } from './MapBuilder';
 import { AssetLoader } from '../engine/AssetLoader';
+import { KHIVA_META, ZOMIN_META, buildKhiva, buildZomin } from './TownMaps';
 import { AQUA_META, DUEL_META, buildAqua, buildDuelDeck } from './FunMaps';
 import { SILK_META, DAM_META, LODGE_META, buildSilk, buildDam, buildLodge } from './CompMaps';
-import { DUSTLINE_META, buildDustline } from './Dustline';
-import { MIRAGE_YARD_META, buildMirageYard } from './MirageYard';
-import { CARGO_AIM_META, buildCargoAim } from './CargoAim';
 import type { ColorGradePreset } from '../engine/PostFX';
 import { dressAndBatchMap } from './MapDresser';
 
@@ -63,104 +59,35 @@ export const GAME_MODES: GameModeMeta[] = [
 
 /** Per-map HDRI IBL + filmic color-grade profiles. */
 const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; grade: ColorGradePreset }> = {
-  dustline: {
-    hdri: 'day',
-    envIntensity: 1.0,
-    grade: { tint: [1.02, 1.0, 0.98], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.75 },
-  },
-  mirage_yard: {
-    hdri: 'day',
-    envIntensity: 1.0,
-    grade: { tint: [1.02, 1.0, 0.98], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.75 },
-  },
-  cargo_aim: {
-    hdri: 'day',
-    envIntensity: 1.0,
-    grade: { tint: [0.98, 1.0, 1.02], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.8 },
-  },
-  bazaar: {
-    hdri: 'day',
-    envIntensity: 1.0,
-    grade: { tint: [1.02, 1.0, 0.97], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.8 },
-  },
-  office: {
-    hdri: 'day',
-    envIntensity: 1.0,
-    grade: { tint: [0.99, 1.0, 1.01], contrast: 1.01, saturation: 1.0, vignette: 0.07, bloomScale: 0.7 },
-  },
-  arena: {
-    hdri: 'day',
-    envIntensity: 1.0,
-    grade: { tint: [0.99, 1.0, 1.02], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.8 },
-  },
-  frost: {
-    hdri: 'winter',
-    envIntensity: 1.0,
-    grade: { tint: [0.97, 1.0, 1.03], contrast: 1.02, saturation: 1.01, vignette: 0.07, bloomScale: 0.65 },
-  },
-  harbor: {
-    hdri: 'sunset',
-    envIntensity: 1.0,
-    grade: { tint: [1.0, 1.0, 1.0], contrast: 1.02, saturation: 1.03, vignette: 0.08, bloomScale: 0.8 },
-  },
-  oasis: { hdri: 'day', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.98], contrast: 1.02, saturation: 1.03, vignette: 0.08, bloomScale: 0.7 } },
-  citadel: { hdri: 'winter', envIntensity: 1.0, grade: { tint: [0.98, 1.0, 1.02], contrast: 1.02, saturation: 1.0, vignette: 0.07, bloomScale: 0.65 } },
-  valley: { hdri: 'field', envIntensity: 1.0, grade: { tint: [1.0, 1.01, 0.99], contrast: 1.02, saturation: 1.04, vignette: 0.07, bloomScale: 0.6 } },
-  downtown: { hdri: 'day', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.03, saturation: 1.01, vignette: 0.08, bloomScale: 0.75 } },
+  khiva: { hdri: 'day', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.98], contrast: 1.03, saturation: 1.05, vignette: 0.08, bloomScale: 0.7 } },
+  zomin: { hdri: 'field', envIntensity: 1.0, grade: { tint: [1.01, 1.0, 0.99], contrast: 1.03, saturation: 1.04, vignette: 0.07, bloomScale: 0.65 } },
   aqua: { hdri: 'day', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.03, saturation: 1.05, vignette: 0.06, bloomScale: 0.6 } },
   duel_deck: { hdri: 'sunset', envIntensity: 1.0, grade: { tint: [1.02, 0.99, 1.01], contrast: 1.04, saturation: 1.04, vignette: 0.1, bloomScale: 0.9 } },
   silk: { hdri: 'day', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.98], contrast: 1.03, saturation: 1.03, vignette: 0.08, bloomScale: 0.75 } },
   dam: { hdri: 'field', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.02], contrast: 1.03, saturation: 1.02, vignette: 0.08, bloomScale: 0.7 } },
   lodge: { hdri: 'winter', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.02, saturation: 1.03, vignette: 0.07, bloomScale: 0.65 } },
-  railyard: {
-    hdri: 'sunset',
-    envIntensity: 0.95,
-    grade: { tint: [0.97, 0.99, 1.03], contrast: 1.03, saturation: 1.02, vignette: 0.10, bloomScale: 0.9 },
-  },
 };
 
 export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
   switch (mapId) {
-    case 'mirage_yard': return buildMirageYard(physics);
-    case 'cargo_aim': return buildCargoAim(physics);
-    case 'bazaar': return buildBazaar(physics);
-    case 'office': return buildOffice(physics);
-    case 'arena': return buildArena(physics);
-    case 'frost': return buildFrost(physics);
-    case 'harbor': return buildHarbor(physics);
-    case 'railyard': return buildRailyard(physics);
-    case 'oasis': return buildOasis(physics);
-    case 'citadel': return buildCitadel(physics);
-    case 'valley': return buildValley(physics);
+    case 'zomin': return buildZomin(physics);
     case 'aqua': return buildAqua(physics);
     case 'duel_deck': return buildDuelDeck(physics);
     case 'silk': return buildSilk(physics);
     case 'dam': return buildDam(physics);
     case 'lodge': return buildLodge(physics);
-    case 'downtown': return buildDowntown(physics);
-    default: return buildDustline(physics);
+    default: return buildKhiva(physics);
   }
 }
 
 export const MAP_METAS: MapMeta[] = [
+  KHIVA_META,
+  ZOMIN_META,
   AQUA_META,
   DUEL_META,
   SILK_META,
   DAM_META,
   LODGE_META,
-  DUSTLINE_META,
-  MIRAGE_YARD_META,
-  CARGO_AIM_META,
-  BAZAAR_META,
-  OFFICE_META,
-  ARENA_META,
-  FROST_META,
-  HARBOR_META,
-  RAILYARD_META,
-  OASIS_META,
-  CITADEL_META,
-  VALLEY_META,
-  DOWNTOWN_META,
 ];
 
 export interface BotTarget {
@@ -283,13 +210,13 @@ function makeNameTag(name: string, team: 'ct' | 't') {
 
 /**
  * Runtime map & bot orchestrator:
- * - Loads/unloads the 9 multi-lane tactical maps into scene + physics
+ * - Loads/unloads the tactical maps into scene + physics
  * - Refits sun shadows, HDRI IBL, fog, color grading, and radar metadata per map
  * - Runs articulated CT/T bots with elevation climbing (`getGroundY`) and LOS checks
  */
 export class MapManager {
   currentMap: BuiltMap | null = null;
-  currentMapId: MapId = 'dustline';
+  currentMapId: MapId = 'khiva';
   currentModeId: GameModeId = 'defusal';
   readonly targets: BotTarget[] = [];
 
@@ -378,7 +305,7 @@ export class MapManager {
 
   private applyAtmosphere(a: MapMeta['atmo'], mapId: MapId) {
     const e = this.engine;
-    const profile = MAP_VISUAL_PROFILES[mapId] ?? MAP_VISUAL_PROFILES.dustline;
+    const profile = MAP_VISUAL_PROFILES[mapId] ?? MAP_VISUAL_PROFILES.khiva;
 
     e.scene.background = makeSkyTexture(a?.sky);
     e.setMapEnvironment(profile.hdri, a?.sky, profile.envIntensity, a?.sun?.pos ?? [32, 54, 24]);

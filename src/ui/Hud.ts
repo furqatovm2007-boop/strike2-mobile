@@ -118,7 +118,7 @@ export class Hud {
           <span class="radar-n">N</span>
         </div>
         <div class="radar-meta">
-          <span class="radar-zone">DUSTLINE</span>
+          <span class="radar-zone"></span>
           <span class="radar-fps">60 FPS · 16.7ms</span>
         </div>
       </div>

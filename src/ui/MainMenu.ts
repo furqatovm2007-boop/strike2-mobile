@@ -11,12 +11,12 @@ import { Settings } from '../engine/Settings';
  * - Clicking a map immediately swaps the live 3D background scene
  * - Compact landscape layout tailored for 844×390 phones with zero clipping/scrolling
  */
-const NEW_MAPS: MapId[] = ['aqua', 'duel_deck', 'silk', 'dam', 'lodge'];
+const NEW_MAPS: MapId[] = ['khiva', 'zomin', 'aqua', 'duel_deck'];
 
 export class MainMenu {
   readonly root: HTMLDivElement;
   private selectedMode: GameModeId = 'defusal';
-  private selectedMap: MapId = 'dustline';
+  private selectedMap: MapId = 'khiva';
   private summaryEl: HTMLDivElement;
 
   onPreviewMap: ((mapId: MapId) => void) | null = null;

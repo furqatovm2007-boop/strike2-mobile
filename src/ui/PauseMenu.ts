@@ -19,7 +19,7 @@ export class PauseMenu {
     this.root.innerHTML = `
       <div class="pm-card">
         <div class="pm-title">PAUSED</div>
-        <div class="pm-meta">DUSTLINE · BOMB DEFUSAL</div>
+        <div class="pm-meta"></div>
         <div class="pm-actions">
           <button type="button" class="pm-btn pm-btn-primary" data-act="resume">RESUME</button>
           <button type="button" class="pm-btn" data-act="loadout">🔫 LOADOUT</button>
