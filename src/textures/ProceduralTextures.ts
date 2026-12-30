@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyWorldWeathering, registerMaterialForKTX2Upgrade } from './MaterialLibrary';
 
 /**
  * Procedural PBR Texture & HDRI Environment Pipeline.
@@ -565,6 +566,9 @@ export function texturedMaterial(
     envMapIntensity: cfg.envIntensity,
     ...extra,
   });
+
+  applyWorldWeathering(mat, kind);
+  registerMaterialForKTX2Upgrade(kind, mat, rx, ry, extra.color !== undefined);
 
   if (!hasExtra) matCache.set(cacheKey, mat);
   return mat;

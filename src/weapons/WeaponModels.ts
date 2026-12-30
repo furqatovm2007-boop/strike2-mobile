@@ -7,6 +7,7 @@ import {
   type ViewmodelClipName,
 } from '../engine/AssetLoader';
 import { getPBRTextures } from '../textures/ProceduralTextures';
+import { getGloveLeatherMaps, getRipstopMaps, getSkinMaps } from './HandTextures';
 
 export interface WeaponRig {
   root: THREE.Group;
@@ -105,32 +106,54 @@ function ensureMaterials() {
     roughness: 0.06,
     envMapIntensity: 2.2,
   });
+  const leatherPbr = getGloveLeatherMaps();
+  const ripstopPbr = getRipstopMaps();
+  const skinPbr = getSkinMaps();
+
   matGloveLeather = new THREE.MeshStandardMaterial({
     color: 0x1c2026,
-    roughness: 0.62,
-    metalness: 0.12,
-    envMapIntensity: 0.75,
+    normalMap: leatherPbr.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: leatherPbr.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.14,
+    envMapIntensity: 0.85,
   });
   matGloveFabric = new THREE.MeshStandardMaterial({
-    color: 0x2c333d,
-    roughness: 0.80,
-    metalness: 0.06,
-    envMapIntensity: 0.55,
+    color: 0x2b323c,
+    normalMap: ripstopPbr.normalMap,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: ripstopPbr.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.05,
+    envMapIntensity: 0.58,
   });
   matSleeve = new THREE.MeshStandardMaterial({
-    color: 0x26384c,
-    roughness: 0.84,
+    color: 0x24364a,
+    normalMap: ripstopPbr.normalMap,
+    normalScale: new THREE.Vector2(0.60, 0.60),
+    roughnessMap: ripstopPbr.roughnessMap,
+    roughness: 1.0,
     metalness: 0.04,
+    envMapIntensity: 0.48,
   });
   matSleeveCuff = new THREE.MeshStandardMaterial({
-    color: 0x1c2938,
-    roughness: 0.88,
-    metalness: 0.04,
+    color: 0x192533,
+    normalMap: ripstopPbr.normalMap,
+    normalScale: new THREE.Vector2(0.50, 0.50),
+    roughnessMap: ripstopPbr.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.06,
+    envMapIntensity: 0.52,
   });
   matSkin = new THREE.MeshStandardMaterial({
     color: 0xd4a17a,
-    roughness: 0.68,
+    normalMap: skinPbr.normalMap,
+    normalScale: new THREE.Vector2(0.22, 0.22),
+    roughnessMap: skinPbr.roughnessMap,
+    roughness: 1.0,
     metalness: 0.02,
+    envMapIntensity: 0.45,
   });
   matWatchLume = new THREE.MeshStandardMaterial({
     color: 0x0c1a16,

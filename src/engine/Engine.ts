@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 import { Settings } from './Settings';
-import { buildDesertPMREMEnvironment, setMaxAnisotropy } from '../textures/ProceduralTextures';
+import { setMaxAnisotropy, type SkyStyle } from '../textures/ProceduralTextures';
+import { initMaterialLibrary, setWeatheringEnabled } from '../textures/MaterialLibrary';
+import { EnvironmentManager } from './EnvironmentManager';
+import { PostFX, DEFAULT_GRADE, type ColorGradePreset } from './PostFX';
 
 export type UpdateFn = (dt: number, time: number) => void;
 
 /**
- * Core WebGL Rendering Pipeline:
- * - ACESFilmicToneMapping (exposure 1.1), SRGBColorSpace, MSAA, PCFSoftShadowMap
- * - Procedural HDRI-like PMREM environment map shared by world & FP viewmodel scenes
- * - Fitted warm directional sunlight shadow frustum + sky/sand HemisphereLight + FogExp2
+ * Core WebGL Rendering Pipeline (Three.js 0.188):
+ * - ACESFilmicToneMapping + sRGB output + soft PCFShadowMap
+ * - Per-map HDRI PMREM image-based lighting shared by world & FP viewmodel scenes
+ * - KTX2 PBR material library initialized with GPU compressed-format detection
+ * - Quality-tiered PostFX (Low: off / Medium: Bloom + ColorGrade / High: Depth SSAO + Bloom + ColorGrade)
  * - Separate depth-cleared viewmodel pass + dynamic ADS zoom & shot FOV punch
  */
 export class Engine {
@@ -19,12 +23,15 @@ export class Engine {
   readonly viewCamera: THREE.PerspectiveCamera;
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
-  readonly envMap: THREE.Texture;
+  readonly envMgr: EnvironmentManager;
+  readonly postFx: PostFX;
 
   private updaters: UpdateFn[] = [];
   private clock = new THREE.Clock();
   private fpsAcc = 0;
   private fpsFrames = 0;
+  private baseEnvIntensity = 1.0;
+
   fps = 60;
   frameTimeMs = 16.7;
 
@@ -42,47 +49,79 @@ export class Engine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMappingExposure = 1.05;
+    // Soft PCF shadows in Three.js r182+ / r188
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.autoClear = false;
     setMaxAnisotropy(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+    initMaterialLibrary(this.renderer);
 
     this.camera = new THREE.PerspectiveCamera(Settings.data.fov, 1, 0.05, 350);
     this.camera.rotation.order = 'YXZ';
     this.viewCamera = new THREE.PerspectiveCamera(58, 1, 0.01, 8);
 
-    // Procedural HDRI PMREM reflections for metallic guns, scopes & containers
-    this.envMap = buildDesertPMREMEnvironment(this.renderer);
-    this.scene.environment = this.envMap;
-    this.viewScene.environment = this.envMap;
+    // Per-map HDRI PMREM manager (instant fallback + async .hdr upgrade)
+    this.envMgr = new EnvironmentManager(this.renderer);
+    this.scene.environment = this.envMgr.currentEnvMap;
+    this.viewScene.environment = this.envMgr.currentEnvMap;
 
-    // Atmospheric sky-to-desert bounce + exponential distance haze
+    // Modest sky-to-ground fill (kept balanced for r188 reflective HemisphereLight)
     this.hemi = new THREE.HemisphereLight(0xbcdbff, 0x9e774d, 0.78);
     this.scene.add(this.hemi);
-    this.scene.fog = new THREE.FogExp2(0xdac6a3, 0.0095);
+    this.scene.fog = new THREE.FogExp2(0xdac6a3, 0.0085);
 
-    // Warm desert sunlight with tightly fitted shadow frustum
+    // Primary directional sunlight with tightly fitted shadow frustum
     this.sun = new THREE.DirectionalLight(0xfff0d4, 2.85);
     this.sun.position.set(32, 54, 24);
     this.sun.target.position.set(0, 0, -4);
     this.fitShadowFrustum(32, 34, 6, 130);
-    this.sun.shadow.bias = -0.00035;
-    this.sun.shadow.normalBias = 0.024;
+    this.sun.shadow.bias = -0.0003;
+    this.sun.shadow.normalBias = 0.028;
+    this.sun.shadow.radius = 2.0;
     this.scene.add(this.sun, this.sun.target);
 
-    // Viewmodel lighting (matched to sun azimuth + warm sand rim so PBR metals pop)
-    this.viewScene.add(new THREE.HemisphereLight(0xdbeafe, 0x8c6b48, 0.85));
-    const vmKey = new THREE.DirectionalLight(0xfff0d6, 2.1);
+    // Viewmodel lighting (matched to HDRI + crisp key/rim so PBR metals pop)
+    this.viewScene.add(new THREE.HemisphereLight(0xdbeafe, 0x8c6b48, 0.42));
+    const vmKey = new THREE.DirectionalLight(0xfff0d6, 2.15);
     vmKey.position.set(1.8, 2.8, 1.4);
     const vmRim = new THREE.DirectionalLight(0x9ec5ff, 0.65);
     vmRim.position.set(-2.0, 1.2, -1.5);
     this.viewScene.add(vmKey, vmRim);
+
+    this.postFx = new PostFX(this.renderer, this.scene, this.camera);
 
     this.applyQuality();
     Settings.onChange(() => this.applyQuality());
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200));
     this.resize();
+  }
+
+  /** Active PMREM environment map (used by lobby map thumbnails & IBL). */
+  get envMap(): THREE.Texture {
+    return this.envMgr.currentEnvMap;
+  }
+
+  /** Loads and applies a map's HDRI environment map (with instant procedural fallback). */
+  setMapEnvironment(hdriId: string, sky?: SkyStyle, envIntensity = 1.0) {
+    this.baseEnvIntensity = envIntensity;
+    this.syncEnvironmentIntensity();
+    this.envMgr.applyForMap(hdriId, sky, envTex => {
+      this.scene.environment = envTex;
+      this.viewScene.environment = envTex;
+    });
+  }
+
+  /** Applies per-map color grading and bloom tuning to the PostFX chain. */
+  setColorGrade(grade: ColorGradePreset = DEFAULT_GRADE) {
+    this.postFx.setColorGrade(grade);
+  }
+
+  private syncEnvironmentIntensity() {
+    const q = Settings.data.quality;
+    const scale = q === 'low' ? 1.0 : q === 'medium' ? 1.0 : 1.02;
+    this.scene.environmentIntensity = this.baseEnvIntensity * scale;
+    this.viewScene.environmentIntensity = Math.min(1.25, this.baseEnvIntensity * 1.05);
   }
 
   /** Fits the directional shadow ortho frustum tightly around the active arena. */
@@ -106,11 +145,14 @@ export class Engine {
     const s = Settings.data;
     const dprCap = s.quality === 'low' ? 1.0 : s.quality === 'medium' ? 1.5 : 2.0;
     const baseDpr = Math.min(window.devicePixelRatio || 1, dprCap);
-    this.renderer.setPixelRatio(Math.max(0.5, baseDpr * s.resScale));
+    const effectiveDpr = Math.max(0.5, baseDpr * s.resScale);
+    this.renderer.setPixelRatio(effectiveDpr);
 
     const shadows = s.shadows && s.quality !== 'low';
     this.renderer.shadowMap.enabled = shadows;
     this.sun.castShadow = shadows;
+    this.sun.shadow.radius = s.quality === 'high' ? 2.6 : 1.8;
+
     const mapRes = s.quality === 'high' ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== mapRes) {
       this.sun.shadow.mapSize.set(mapRes, mapRes);
@@ -118,18 +160,24 @@ export class Engine {
       (this.sun.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
     }
 
+    this.postFx.setQuality(s.quality);
+    setWeatheringEnabled(s.quality !== 'low');
+    this.syncEnvironmentIntensity();
+
     const vmFov = s.viewmodelPreset === 'desktop' ? 64 : s.viewmodelPreset === 'compact' ? 54 : 58;
     this.viewCamera.fov = vmFov;
     this.resize();
   }
 
   resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.viewCamera.aspect = w / h;
     this.updateFov();
     this.viewCamera.updateProjectionMatrix();
+    this.postFx.resize(w, h, this.renderer.getPixelRatio());
   }
 
   /** Converts horizontal-ish FOV setting + transient shot FOV punch into vertical FOV. */
@@ -164,9 +212,16 @@ export class Engine {
     });
   }
 
+  /** True while the home/menu showcase is on screen: post effects are skipped there. */
+  menuMode = false;
+
   render() {
-    this.renderer.clear();
-    this.renderer.render(this.scene, this.camera);
+    if (this.postFx.enabled && !this.menuMode) {
+      this.postFx.render();
+    } else {
+      this.renderer.clear();
+      this.renderer.render(this.scene, this.camera);
+    }
     this.renderer.clearDepth();
     this.renderer.render(this.viewScene, this.viewCamera);
   }

@@ -13,6 +13,7 @@ interface Shell {
   vel: THREE.Vector3;
   rotVel: THREE.Vector3;
   life: number;
+  groundY: number;
   bounced: boolean;
 }
 
@@ -30,6 +31,7 @@ interface DustPuff {
   maxLife: number;
   startScale: number;
   endScale: number;
+  baseOpacity: number;
 }
 
 interface Decal {
@@ -37,9 +39,16 @@ interface Decal {
   life: number;
 }
 
+interface Shockwave {
+  ring: THREE.Mesh;
+  fireball: THREE.Mesh;
+  life: number;
+  maxLife: number;
+}
+
 interface SmokeCloud {
   center: THREE.Vector3;
-  sprites: { sprite: THREE.Sprite; offset: THREE.Vector3; size: number }[];
+  sprites: { sprite: THREE.Sprite; offset: THREE.Vector3; size: number; phase: number }[];
   age: number;
   /** Current blocking radius (grows in over ~1.2 s, shrinks while fading). */
   radius: number;
@@ -58,11 +67,12 @@ export interface ThrownGrenade {
 }
 
 /**
- * Standoff 2 / CS:Source-style Combat VFX System:
- * - Polygon-offset textured bullet-hole decals on walls, crates & containers
- * - Directional bright spark streaks + surface-tinted volumetric dust puffs
- * - Shiny HDRI-reflective brass shell casings ejecting & clinking on bounce
- * - Glowing additive bullet tracers & physical grenades
+ * High-Detail Tactical Combat VFX System:
+ * - Dynamic muzzle flash & explosion PointLights (warm bloom-ready illumination)
+ * - Surface-matched impact sparks, chips, dust plumes & improved blood mist
+ * - HE grenade fireball + expanding shockwave ring + scorch decal + billowing smoke
+ * - Layered volumetric-looking smoke grenades
+ * - Ground-aware spinning brass shell casings with bounce physics
  */
 export class EffectsManager {
   private tracers: Tracer[] = [];
@@ -70,8 +80,16 @@ export class EffectsManager {
   private sparks: Spark[] = [];
   private puffs: DustPuff[] = [];
   private decals: Decal[] = [];
+  private shockwaves: Shockwave[] = [];
   grenades: ThrownGrenade[] = [];
   private smokes: SmokeCloud[] = [];
+
+  /** Shared transient lights (zero per-shot allocation). */
+  private muzzleLight: THREE.PointLight;
+  private muzzleLightLife = 0;
+  private blastLight: THREE.PointLight;
+  private blastLightLife = 0;
+
   /** Seconds a smoke cloud lasts (incl. 2.5 s fade-out). */
   static readonly SMOKE_LIFE = 15;
   static readonly SMOKE_RADIUS = 3.1;
@@ -80,6 +98,8 @@ export class EffectsManager {
   private shellGeo = new THREE.CylinderGeometry(0.007, 0.0085, 0.036, 8);
   private sparkGeo = new THREE.BoxGeometry(0.016, 0.016, 0.095);
   private decalGeo = new THREE.PlaneGeometry(0.13, 0.13);
+  private shockRingGeo = new THREE.RingGeometry(0.55, 0.92, 28);
+  private fireballGeo = new THREE.SphereGeometry(0.85, 16, 12);
 
   private shellMat = new THREE.MeshStandardMaterial({
     color: 0xe6b85c,
@@ -99,6 +119,7 @@ export class EffectsManager {
 
   constructor(private scene: THREE.Scene, private physics: PhysicsWorld) {
     this.tracerGeo.rotateX(Math.PI / 2);
+    this.shockRingGeo.rotateX(-Math.PI / 2);
     this.puffTex = getDustPuffTexture();
     this.decalBaseMat = new THREE.MeshBasicMaterial({
       map: getBulletHoleTexture(),
@@ -109,12 +130,19 @@ export class EffectsManager {
       polygonOffsetFactor: -3,
       polygonOffsetUnits: -3,
     });
+
+    this.muzzleLight = new THREE.PointLight(0xffb85c, 0, 9, 2);
+    this.scene.add(this.muzzleLight);
+
+    this.blastLight = new THREE.PointLight(0xff9238, 0, 22, 1.8);
+    this.scene.add(this.blastLight);
   }
 
   /** Removes all active combat VFX when switching maps or restarting a match. */
   clear() {
     for (const c of this.smokes) for (const p of c.sprites) { this.scene.remove(p.sprite); p.sprite.material.dispose(); }
     this.smokes.length = 0;
+
     for (const t of this.tracers) {
       this.scene.remove(t.mesh);
       (t.mesh.material as THREE.Material).dispose();
@@ -142,17 +170,57 @@ export class EffectsManager {
     }
     this.decals.length = 0;
 
+    for (const sw of this.shockwaves) {
+      this.scene.remove(sw.ring);
+      this.scene.remove(sw.fireball);
+      (sw.ring.material as THREE.Material).dispose();
+      (sw.fireball.material as THREE.Material).dispose();
+    }
+    this.shockwaves.length = 0;
+
     for (const g of this.grenades) this.scene.remove(g.mesh);
     this.grenades.length = 0;
+
+    this.muzzleLight.intensity = 0;
+    this.muzzleLightLife = 0;
+    this.blastLight.intensity = 0;
+    this.blastLightLife = 0;
+  }
+
+  /** Pulses the shared muzzle flash light and spawns a subtle barrel smoke puff. */
+  spawnMuzzleFlash(pos: THREE.Vector3, dir?: THREE.Vector3) {
+    this.muzzleLight.position.copy(pos);
+    this.muzzleLight.intensity = 4.2;
+    this.muzzleLightLife = 0.055;
+
+    const smat = new THREE.SpriteMaterial({
+      map: this.puffTex,
+      color: 0xdad5cc,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(smat);
+    sprite.position.copy(pos);
+    const startScale = 0.12;
+    sprite.scale.setScalar(startScale);
+    const vel = dir
+      ? dir.clone().multiplyScalar(0.8).add(new THREE.Vector3(0, 0.35, 0))
+      : new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.45, (Math.random() - 0.5) * 0.4);
+    this.scene.add(sprite);
+    this.puffs.push({ sprite, vel, life: 0.28, maxLife: 0.28, startScale, endScale: 0.42, baseOpacity: 0.28 });
   }
 
   spawnTracer(from: THREE.Vector3, to: THREE.Vector3, color = 0xffe8a3) {
     const dist = from.distanceTo(to);
     if (dist < 0.25) return;
+
+    this.spawnMuzzleFlash(from);
+
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.94,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -175,23 +243,30 @@ export class EffectsManager {
       .addScaledVector(up, 1.25 + Math.random() * 0.7)
       .addScaledVector(forward, -0.35 + Math.random() * 0.45);
     const rotVel = new THREE.Vector3(
-      (Math.random() - 0.5) * 28,
-      (Math.random() - 0.5) * 28,
-      (Math.random() - 0.5) * 28,
+      (Math.random() - 0.5) * 30,
+      (Math.random() - 0.5) * 30,
+      (Math.random() - 0.5) * 30,
     );
-    this.shells.push({ mesh, vel, rotVel, life: 2.2, bounced: false });
-    if (this.shells.length > 28) {
+    const groundY = this.physics.getGroundY(origin.x, origin.z, origin.y + 0.3) + 0.018;
+    this.shells.push({ mesh, vel, rotVel, life: 2.8, groundY, bounced: false });
+    if (this.shells.length > 40) {
       const old = this.shells.shift()!;
       this.scene.remove(old.mesh);
     }
   }
 
   spawnImpact(point: THREE.Vector3, normal: THREE.Vector3, surface: string, skipDecal = false) {
+    const isMetal = surface === 'metal';
+    const isWood = surface === 'wood';
+    const isSand = surface === 'sand';
+    const isBlood = surface === 'blood';
+
     // 1. Bullet hole decal flush against world surface
-    if (!skipDecal) {
+    if (!skipDecal && !isBlood) {
       const mat = this.decalBaseMat.clone();
-      if (surface === 'metal') mat.color.setHex(0xd8e2ec);
-      else if (surface === 'wood') mat.color.setHex(0xc89b68);
+      if (isMetal) mat.color.setHex(0xd8e2ec);
+      else if (isWood) mat.color.setHex(0xc89b68);
+      else if (isSand) mat.color.setHex(0xc8b28c);
       else mat.color.setHex(0xe4d5be);
 
       const decal = new THREE.Mesh(this.decalGeo, mat);
@@ -201,72 +276,126 @@ export class EffectsManager {
       const s = 0.85 + Math.random() * 0.35;
       decal.scale.set(s, s, 1);
       this.scene.add(decal);
-      this.decals.push({ mesh: decal, life: 18 });
-      if (this.decals.length > 64) {
+      this.decals.push({ mesh: decal, life: 20 });
+      if (this.decals.length > 72) {
         const old = this.decals.shift()!;
         this.scene.remove(old.mesh);
         (old.mesh.material as THREE.Material).dispose();
       }
     }
 
-    // 2. Directional hot spark streaks / wood splinters
-    const isMetal = surface === 'metal';
-    const isWood = surface === 'wood';
-    const sparkColor = isMetal ? 0xffd466 : isWood ? 0xc79256 : 0xffe6b3;
-    const sparkCount = isMetal ? 9 : 5;
+    // 2. Surface-matched directional sparks / splinters / blood droplets
+    const sparkColor = isBlood ? 0x991616 : isMetal ? 0xffd466 : isWood ? 0xb9854c : isSand ? 0xd9be91 : 0xffe6b3;
+    const sparkCount = isMetal ? 11 : isBlood ? 7 : 5;
     for (let i = 0; i < sparkCount; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: i === 0 && isMetal ? 0xffffff : sparkColor,
         transparent: true,
         opacity: 1,
-        blending: isWood ? THREE.NormalBlending : THREE.AdditiveBlending,
+        blending: (isWood || isBlood || isSand) ? THREE.NormalBlending : THREE.AdditiveBlending,
         depthWrite: false,
       });
       const mesh = new THREE.Mesh(this.sparkGeo, mat);
+      if (isBlood) mesh.scale.set(1.2, 1.2, 0.65);
       mesh.position.copy(point).addScaledVector(normal, 0.025);
-      const vel = normal.clone().multiplyScalar(2.6 + Math.random() * 3.8);
-      vel.x += (Math.random() - 0.5) * 4.5;
-      vel.y += 0.6 + Math.random() * 3.0;
-      vel.z += (Math.random() - 0.5) * 4.5;
+      const vel = normal.clone().multiplyScalar(isMetal ? 3.2 + Math.random() * 4.2 : 2.1 + Math.random() * 3.0);
+      vel.x += (Math.random() - 0.5) * 4.2;
+      vel.y += 0.5 + Math.random() * 2.8;
+      vel.z += (Math.random() - 0.5) * 4.2;
       mesh.lookAt(mesh.position.clone().add(vel));
       this.scene.add(mesh);
-      const life = 0.16 + Math.random() * 0.18;
+      const life = isMetal ? 0.20 + Math.random() * 0.20 : 0.16 + Math.random() * 0.16;
       this.sparks.push({ mesh, vel, life, maxLife: life });
     }
 
-    // 3. Volumetric dust / smoke puff burst
-    const puffColor = surface === 'blood'
-      ? 0xaa1e1e
+    // 3. Surface-tinted dust / blood mist plume
+    const puffColor = isBlood
+      ? 0x8f1818
       : isMetal
         ? 0xb8c2cc
         : isWood
           ? 0xc49c6c
-          : 0xdecbb0;
-    const puffCount = isMetal ? 2 : 3;
+          : isSand
+            ? 0xd6ba8c
+            : 0xdecbb0;
+    const puffCount = isMetal ? 2 : isBlood ? 4 : 3;
     for (let i = 0; i < puffCount; i++) {
+      const baseOpacity = isBlood ? 0.68 : isSand ? 0.56 : 0.48;
       const smat = new THREE.SpriteMaterial({
         map: this.puffTex,
         color: puffColor,
         transparent: true,
-        opacity: surface === 'blood' ? 0.65 : 0.48,
+        opacity: baseOpacity,
         depthWrite: false,
       });
       const sprite = new THREE.Sprite(smat);
       sprite.position.copy(point).addScaledVector(normal, 0.06 + i * 0.04);
-      const startScale = 0.14 + Math.random() * 0.08;
+      const startScale = isBlood ? 0.18 + Math.random() * 0.1 : 0.14 + Math.random() * 0.08;
       sprite.scale.setScalar(startScale);
-      const vel = normal.clone().multiplyScalar(0.55 + Math.random() * 0.8);
-      vel.x += (Math.random() - 0.5) * 0.7;
-      vel.y += 0.35 + Math.random() * 0.6;
-      vel.z += (Math.random() - 0.5) * 0.7;
+      const vel = normal.clone().multiplyScalar(0.55 + Math.random() * 0.85);
+      vel.x += (Math.random() - 0.5) * 0.75;
+      vel.y += 0.32 + Math.random() * 0.6;
+      vel.z += (Math.random() - 0.5) * 0.75;
       this.scene.add(sprite);
-      const maxLife = 0.36 + Math.random() * 0.24;
-      this.puffs.push({ sprite, vel, life: maxLife, maxLife, startScale, endScale: startScale * 3.4 });
+      const maxLife = 0.38 + Math.random() * 0.26;
+      this.puffs.push({ sprite, vel, life: maxLife, maxLife, startScale, endScale: startScale * 3.5, baseOpacity });
     }
   }
 
+  /** HE fireball + expanding shockwave ring + blast light + scorch decal + ember burst. */
   spawnExplosion(pos: THREE.Vector3, color = 0xff7b24) {
-    for (let i = 0; i < 20; i++) {
+    const isFlash = color === 0xffffff;
+
+    // 1. Dynamic blast light flash
+    this.blastLight.color.setHex(isFlash ? 0xf2f7ff : 0xff8c2b);
+    this.blastLight.position.copy(pos).add(new THREE.Vector3(0, 0.8, 0));
+    this.blastLight.intensity = isFlash ? 16 : 12;
+    this.blastLightLife = isFlash ? 0.22 : 0.36;
+
+    // 2. Fireball sphere + shockwave ring
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: isFlash ? 0xffffff : 0xffc87a,
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(this.shockRingGeo, ringMat);
+    ring.position.set(pos.x, pos.y + 0.12, pos.z);
+    ring.scale.setScalar(0.25);
+    this.scene.add(ring);
+
+    const fireMat = new THREE.MeshBasicMaterial({
+      color: isFlash ? 0xffffff : 0xff9a36,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const fireball = new THREE.Mesh(this.fireballGeo, fireMat);
+    fireball.position.set(pos.x, pos.y + 0.45, pos.z);
+    fireball.scale.setScalar(0.35);
+    this.scene.add(fireball);
+
+    this.shockwaves.push({ ring, fireball, life: 0.42, maxLife: 0.42 });
+
+    // 3. Scorch mark on ground for HE grenades
+    if (!isFlash) {
+      const smat = this.decalBaseMat.clone();
+      smat.color.setHex(0x1f1c19);
+      smat.opacity = 0.88;
+      const scorch = new THREE.Mesh(this.decalGeo, smat);
+      const gy = this.physics.getGroundY(pos.x, pos.z, pos.y + 0.5);
+      scorch.position.set(pos.x, gy + 0.014, pos.z);
+      scorch.rotation.x = -Math.PI / 2;
+      scorch.scale.set(16, 16, 1);
+      this.scene.add(scorch);
+      this.decals.push({ mesh: scorch, life: 28 });
+    }
+
+    // 4. Shrapnel / ember sparks
+    for (let i = 0; i < 24; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: i % 3 === 0 ? 0xfff3b8 : color,
         transparent: true,
@@ -275,54 +404,63 @@ export class EffectsManager {
         depthWrite: false,
       });
       const mesh = new THREE.Mesh(this.sparkGeo, mat);
-      mesh.scale.set(2.2, 2.2, 3.2);
+      mesh.scale.set(2.2, 2.2, 3.4);
       mesh.position.copy(pos);
       const vel = new THREE.Vector3(
-        (Math.random() - 0.5) * 14,
-        2.5 + Math.random() * 10,
-        (Math.random() - 0.5) * 14,
+        (Math.random() - 0.5) * 15,
+        2.8 + Math.random() * 11,
+        (Math.random() - 0.5) * 15,
       );
       mesh.lookAt(pos.clone().add(vel));
       this.scene.add(mesh);
-      this.sparks.push({ mesh, vel, life: 0.38 + Math.random() * 0.28, maxLife: 0.66 });
+      this.sparks.push({ mesh, vel, life: 0.4 + Math.random() * 0.3, maxLife: 0.7 });
     }
-    for (let i = 0; i < 7; i++) {
+
+    // 5. Billowing smoke plume
+    for (let i = 0; i < 10; i++) {
       const smat = new THREE.SpriteMaterial({
         map: this.puffTex,
-        color: color === 0xffffff ? 0xffffff : 0x5c5349,
+        color: isFlash ? 0xffffff : i % 2 === 0 ? 0x4f473e : 0x6b5f52,
         transparent: true,
-        opacity: 0.6,
+        opacity: 0.68,
         depthWrite: false,
       });
       const sprite = new THREE.Sprite(smat);
-      sprite.position.copy(pos);
-      const vel = new THREE.Vector3((Math.random() - 0.5) * 3.5, 1.2 + Math.random() * 2.5, (Math.random() - 0.5) * 3.5);
+      sprite.position.copy(pos).add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.25, (Math.random() - 0.5) * 0.6));
+      const vel = new THREE.Vector3((Math.random() - 0.5) * 3.8, 1.4 + Math.random() * 2.8, (Math.random() - 0.5) * 3.8);
       this.scene.add(sprite);
-      this.puffs.push({ sprite, vel, life: 0.85, maxLife: 0.85, startScale: 0.6, endScale: 2.8 });
+      this.puffs.push({ sprite, vel, life: 1.05, maxLife: 1.05, startScale: 0.65, endScale: 3.4, baseOpacity: 0.68 });
     }
   }
 
-  /** Volumetric smoke: a cluster of large soft sprites around the landing point. */
+  /** Dense volumetric-looking smoke cloud with layered soft billowing sprites. */
   spawnSmoke(pos: THREE.Vector3) {
     const center = pos.clone();
     center.y = Math.max(center.y, 0.2);
     const sprites: SmokeCloud['sprites'] = [];
-    for (let i = 0; i < 26; i++) {
-      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 2.4;
-      const offset = new THREE.Vector3(Math.cos(a) * r, 0.5 + Math.random() * 2.2, Math.sin(a) * r);
-      const tone = 0.72 + Math.random() * 0.16;
-      const mat = new THREE.SpriteMaterial({ map: this.puffTex, color: new THREE.Color(tone, tone, tone * 1.02), transparent: true, opacity: 0, depthWrite: false });
+    for (let i = 0; i < 32; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * 2.45;
+      const offset = new THREE.Vector3(Math.cos(a) * r, 0.45 + Math.random() * 2.35, Math.sin(a) * r);
+      const tone = 0.68 + Math.random() * 0.2;
+      const mat = new THREE.SpriteMaterial({
+        map: this.puffTex,
+        color: new THREE.Color(tone, tone * 1.01, tone * 1.04),
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
       const sprite = new THREE.Sprite(mat);
       sprite.position.copy(center);
       sprite.material.rotation = Math.random() * Math.PI * 2;
       this.scene.add(sprite);
-      sprites.push({ sprite, offset, size: 2.6 + Math.random() * 1.8 });
+      sprites.push({ sprite, offset, size: 2.7 + Math.random() * 1.9, phase: Math.random() * Math.PI * 2 });
     }
     this.smokes.push({ center, sprites, age: 0, radius: 0 });
     this.onSmokePop?.(center);
   }
 
-  /** True if the segment a->b passes through an active smoke cloud (used to block aim assist / auto-fire). */
+  /** True if the segment a->b passes through an active smoke cloud. */
   smokeBlocks(a: THREE.Vector3, b: THREE.Vector3): boolean {
     for (const c of this.smokes) {
       if (c.radius < 0.5) continue;
@@ -341,16 +479,22 @@ export class EffectsManager {
       const c = this.smokes[i];
       c.age += dt;
       const L = EffectsManager.SMOKE_LIFE;
-      const grow = Math.min(1, c.age / 1.2);
+      const grow = Math.min(1, c.age / 1.15);
       const fade = c.age > L - 2.5 ? Math.max(0, (L - c.age) / 2.5) : 1;
       c.radius = EffectsManager.SMOKE_RADIUS * grow * (0.6 + 0.4 * fade);
       for (const p of c.sprites) {
         const e = 1 - Math.pow(1 - grow, 3);
-        p.sprite.position.set(c.center.x + p.offset.x * e, c.center.y + p.offset.y * e + c.age * 0.02, c.center.z + p.offset.z * e);
+        const driftX = Math.sin(c.age * 0.45 + p.phase) * 0.14;
+        const driftZ = Math.cos(c.age * 0.40 + p.phase) * 0.14;
+        p.sprite.position.set(
+          c.center.x + p.offset.x * e + driftX,
+          c.center.y + p.offset.y * e + c.age * 0.02,
+          c.center.z + p.offset.z * e + driftZ,
+        );
         const sc = p.size * (0.35 + 0.65 * e);
         p.sprite.scale.set(sc, sc, 1);
-        p.sprite.material.opacity = 0.9 * grow * fade;
-        p.sprite.material.rotation += dt * 0.05;
+        p.sprite.material.opacity = 0.92 * grow * fade;
+        p.sprite.material.rotation += dt * 0.045;
       }
       if (c.age >= L) {
         for (const p of c.sprites) { this.scene.remove(p.sprite); p.sprite.material.dispose(); }
@@ -380,7 +524,38 @@ export class EffectsManager {
   }
 
   update(dt: number) {
+    // Transient lights decay
+    if (this.muzzleLightLife > 0) {
+      this.muzzleLightLife -= dt;
+      this.muzzleLight.intensity = Math.max(0, (this.muzzleLightLife / 0.055) * 4.2);
+    }
+    if (this.blastLightLife > 0) {
+      this.blastLightLife -= dt;
+      this.blastLight.intensity = Math.max(0, (this.blastLightLife / 0.36) * 12);
+    }
+
     this.updateSmokes(dt);
+
+    // Expanding shockwaves & fireballs
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.life -= dt;
+      if (sw.life <= 0) {
+        this.scene.remove(sw.ring);
+        this.scene.remove(sw.fireball);
+        (sw.ring.material as THREE.Material).dispose();
+        (sw.fireball.material as THREE.Material).dispose();
+        this.shockwaves.splice(i, 1);
+      } else {
+        const prog = 1 - sw.life / sw.maxLife;
+        const ease = 1 - Math.pow(1 - prog, 3);
+        sw.ring.scale.setScalar(0.25 + ease * 6.5);
+        (sw.ring.material as THREE.MeshBasicMaterial).opacity = (1 - prog) * 0.78;
+        sw.fireball.scale.setScalar(0.35 + ease * 3.2);
+        (sw.fireball.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - prog * 1.4) * 0.92);
+      }
+    }
+
     // Tracers
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const t = this.tracers[i];
@@ -394,7 +569,7 @@ export class EffectsManager {
       }
     }
 
-    // Brass Shells
+    // Ground-aware Brass Shells
     for (let i = this.shells.length - 1; i >= 0; i--) {
       const s = this.shells[i];
       s.life -= dt;
@@ -403,8 +578,8 @@ export class EffectsManager {
       s.mesh.rotation.x += s.rotVel.x * dt;
       s.mesh.rotation.y += s.rotVel.y * dt;
       s.mesh.rotation.z += s.rotVel.z * dt;
-      if (s.mesh.position.y < 0.018) {
-        s.mesh.position.y = 0.018;
+      if (s.mesh.position.y < s.groundY) {
+        s.mesh.position.y = s.groundY;
         if (!s.bounced && Math.abs(s.vel.y) > 0.8) {
           s.bounced = true;
           this.onShellBounce?.();
@@ -436,7 +611,7 @@ export class EffectsManager {
       }
     }
 
-    // Volumetric Dust Puffs
+    // Volumetric Dust / Smoke / Blood Puffs
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const pf = this.puffs[i];
       pf.life -= dt;
@@ -449,11 +624,11 @@ export class EffectsManager {
       } else {
         const prog = 1 - pf.life / pf.maxLife;
         pf.sprite.scale.setScalar(THREE.MathUtils.lerp(pf.startScale, pf.endScale, prog));
-        pf.sprite.material.opacity = (1 - prog) * 0.48;
+        pf.sprite.material.opacity = (1 - prog) * pf.baseOpacity;
       }
     }
 
-    // Bullet-hole Decals
+    // Bullet-hole & Scorch Decals
     for (let i = this.decals.length - 1; i >= 0; i--) {
       const d = this.decals[i];
       d.life -= dt;

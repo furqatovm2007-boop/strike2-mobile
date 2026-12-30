@@ -835,6 +835,7 @@ engine.onUpdate((dt, time) => {
     const onStage = home.visible || home.splashActive;
     if (onStage !== stage.visible) {
       stage.visible = onStage;
+      engine.menuMode = onStage;
       engine.scene.fog = onStage ? null : (map ? new THREE.FogExp2(map.meta.fogColor, map.meta.fogDensity) : null);
     }
     if (map && stage.visible) {

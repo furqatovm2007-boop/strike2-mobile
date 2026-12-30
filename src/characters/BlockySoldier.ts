@@ -239,7 +239,7 @@ function buildBlockyBody(
   const mShirt = std(o.shirt), mPants = std(o.pants, 0.86), mVest = std(o.vest, 0.66, 0.15);
   const mPouch = std(o.pouch, 0.78), mBoot = std(o.boots, 0.6, 0.15), mGlove = std(o.gloves, 0.7, 0.1);
   const mSkin = std(o.skin, 0.72), mHair = std(o.hair, 0.9), mGear = std(o.headgearColor, 0.7, 0.1);
-  const mBand = new THREE.MeshStandardMaterial({ color: o.band, roughness: 0.5, emissive: o.band, emissiveIntensity: 0.35 });
+  const mBand = new THREE.MeshStandardMaterial({ color: o.band, roughness: 0.58, metalness: 0.05 });
   const mDark = std(0x111111, 0.35, 0.4);
 
   const pelvis = new THREE.Group();

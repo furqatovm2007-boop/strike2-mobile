@@ -222,7 +222,7 @@ function buildCTHead(
     emissive: 0x071b2e,
     roughness: 0.07,
     metalness: 0.94,
-    envMapIntensity: 2.3,
+    envMapIntensity: 1.15,
   });
   const matComms = new THREE.MeshStandardMaterial({ color: 0x262c34, roughness: 0.55, metalness: 0.42 });
   const matMicFoam = new THREE.MeshStandardMaterial({ color: 0x16191e, roughness: 0.95 });
@@ -557,9 +557,12 @@ function buildClassicBody(
   return { joints, leftLeg, rightLeg, rifleObj, pelvisY: 0.88, weaponRest: [-0.07, 0.26, 0.26], applyWeaponStance };
 }
 
-/** Registered by BlockySoldier.ts (avoids a circular import). */
+/** Registered by BlockySoldier.ts (legacy fallback) and RealisticSoldier.ts (default). */
 let blockyBuilder: ((team: 'ct' | 't', variant: number, root: THREE.Group, tagHit: (m: THREE.Mesh, z: HitZone) => THREE.Mesh) => SoldierBody) | null = null;
 export function registerBlockyBuilder(fn: NonNullable<typeof blockyBuilder>) { blockyBuilder = fn; }
+
+/** Kept for API compatibility; shared rigged `soldier.glb` and `BlockySoldier` are preferred. */
+export function registerRealisticBuilder(_fn: NonNullable<typeof blockyBuilder>) { /* no-op */ }
 
 export function createTacticalSoldier(team: 'ct' | 't', variant = 0): TacticalSoldier {
   const root = new THREE.Group();
@@ -573,16 +576,49 @@ export function createTacticalSoldier(team: 'ct' | 't', variant = 0): TacticalSo
     return mesh;
   };
 
-  // Optional external .glb override via AssetLoader
-  const gltf = AssetLoader.getCached(team === 'ct' ? 'soldier_ct' : 'soldier_t');
-  if (gltf) {
-    const anim = AssetLoader.createAnimatedFromGLTF<CharacterClipName>(gltf, {
+  // 1. Optional external .glb override: team-specific GLB first, then single shared CC0 soldier.glb
+  const teamGltf = AssetLoader.getCached(team === 'ct' ? 'soldier_ct' : 'soldier_t');
+  const sharedGltf = teamGltf ?? AssetLoader.getCached('soldier');
+  if (sharedGltf) {
+    const isShared = !teamGltf;
+    const anim = AssetLoader.createAnimatedFromGLTF<CharacterClipName>(sharedGltf, {
       castShadow: true,
       receiveShadow: true,
-      envIntensity: 1.0,
+      envIntensity: 0.85,
     });
     root.add(anim.root);
 
+    // Subtle non-glowing team/variant tinting when all 12 agents share one CC0 soldier.glb
+    if (isShared) {
+      const ctPalette = [0x3b6ea5, 0x2e5884, 0x455a70, 0x356496, 0x4f6275, 0x2f6b8a];
+      const tPalette = [0xc29356, 0xb5844a, 0x9c7648, 0xb8763e, 0x8f7455, 0xc7995f];
+      const accentHex = team === 'ct'
+        ? ctPalette[variant % ctPalette.length]
+        : tPalette[variant % tPalette.length];
+      const accentColor = new THREE.Color(accentHex);
+
+      anim.root.traverse(obj => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        const cloned = mats.map(m => {
+          if (!(m instanceof THREE.MeshStandardMaterial)) return m;
+          const nm = m.clone();
+          nm.emissive.setHex(0x000000);
+          nm.emissiveIntensity = 0;
+          nm.envMapIntensity = 0.75;
+          const lowName = (nm.name || obj.name || '').toLowerCase();
+          if (lowName.includes('shirt') || lowName.includes('vest') || lowName.includes('armor') || lowName.includes('uniform') || lowName.includes('suit') || lowName.includes('torso') || lowName.includes('jacket')) {
+            nm.color.lerp(accentColor, 0.52);
+          }
+          return nm;
+        });
+        obj.material = Array.isArray(obj.material) ? cloned : cloned[0];
+      });
+    }
+
+    // Hit zones (head / body / limb) matching existing gameplay proportions
     const hitMat = new THREE.MeshBasicMaterial({ visible: false });
     const headBox = tagHit(new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.30, 0.28), hitMat), 'head');
     headBox.position.set(0, 1.62, 0);
@@ -592,34 +628,93 @@ export function createTacticalSoldier(team: 'ct' | 't', variant = 0): TacticalSo
     limbBox.position.set(0, 0.43, 0);
     root.add(headBox, bodyBox, limbBox);
 
-    const dummy = () => new THREE.Group();
-    const muzzle = AssetLoader.findNode(anim.root, 'muzzle', 'barrel_tip') ?? new THREE.Object3D();
-    if (!muzzle.parent) {
+    // Map common rig bone names (Mixamo / Quaternius / Rigify) to SoldierJoints
+    const findBone = (...names: string[]): THREE.Group => {
+      const node = AssetLoader.findNode(anim.root, ...names);
+      if (node instanceof THREE.Group) return node;
+      return new THREE.Group();
+    };
+    const pelvis = findBone('hips', 'pelvis', 'root', 'mixamorighips');
+    const torso = findBone('spine1', 'spine2', 'spine', 'chest', 'torso', 'mixamorigspine2');
+    const headPivot = findBone('head', 'mixamorighead');
+    const leftShoulder = findBone('upperarm_l', 'leftarm', 'arm_l', 'mixamorigleftarm');
+    const leftElbow = findBone('lowerarm_l', 'leftforearm', 'forearm_l', 'mixamorigleftforearm');
+    const rightShoulder = findBone('upperarm_r', 'rightarm', 'arm_r', 'mixamorigrightarm');
+    const rightElbow = findBone('lowerarm_r', 'rightforearm', 'forearm_r', 'mixamorigrightforearm');
+    const leftHip = findBone('thigh_l', 'leftupleg', 'upleg_l', 'mixamorigleftupleg');
+    const leftKnee = findBone('calf_l', 'leftleg', 'leg_l', 'mixamorigleftleg');
+    const rightHip = findBone('thigh_r', 'rightupleg', 'upleg_r', 'mixamorigrightupleg');
+    const rightKnee = findBone('calf_r', 'rightleg', 'leg_r', 'mixamorigrightleg');
+    const rightHand = AssetLoader.findNode(anim.root, 'hand_r', 'righthand', 'mixamorigrighthand');
+
+    const weaponPivot = new THREE.Group();
+    let muzzle: THREE.Object3D = AssetLoader.findNode(anim.root, 'muzzle', 'barrel_tip') ?? new THREE.Object3D();
+    let glbFlash: THREE.Group | null = null;
+    if (isShared) {
+      const rifleObj = buildThirdPersonRifle(team);
+      weaponPivot.add(rifleObj.group);
+      muzzle = rifleObj.muzzle;
+      glbFlash = rifleObj.flash;
+      if (rightHand) {
+        weaponPivot.position.set(0, 0.04, 0.04);
+        rightHand.add(weaponPivot);
+      } else {
+        weaponPivot.position.set(-0.08, 1.24, 0.32);
+        root.add(weaponPivot);
+      }
+    } else if (!muzzle.parent) {
       muzzle.position.set(0, 1.25, 0.65);
       root.add(muzzle);
     }
 
     const joints: SoldierJoints = {
-      pelvis: dummy(), torso: dummy(), headPivot: dummy(), weaponPivot: dummy(),
-      leftShoulder: dummy(), leftElbow: dummy(), rightShoulder: dummy(), rightElbow: dummy(),
-      leftHip: dummy(), leftKnee: dummy(), rightHip: dummy(), rightKnee: dummy(),
+      pelvis, torso, headPivot, weaponPivot,
+      leftShoulder, leftElbow, rightShoulder, rightElbow,
+      leftHip, leftKnee, rightHip, rightKnee,
     };
+
+    let glbFlashTimer = 0;
     const glbSoldier: TacticalSoldier = {
       root, anim, hitMeshes, team, joints, muzzle,
       velocity: new THREE.Vector3(),
       aimYawOffset: 0,
       aimPitch: 0,
       alive: true,
-      triggerShoot: () => { anim.play('Shoot', { loopOnce: true, fade: 0.05 }); },
-      triggerDeath: () => { glbSoldier.alive = false; anim.play('Death', { loopOnce: true, fade: 0.08 }); },
-      respawn: () => { glbSoldier.alive = true; anim.play('Idle', { fade: 0.12 }); },
-      update: (dt: number) => anim.update(dt),
+      triggerShoot: () => {
+        if (!glbSoldier.alive) return;
+        glbFlashTimer = 0.048;
+        anim.play('Shoot', { loopOnce: true, fade: 0.05 });
+      },
+      triggerDeath: () => {
+        glbSoldier.alive = false;
+        glbFlashTimer = 0;
+        if (glbFlash) glbFlash.visible = false;
+        anim.play('Death', { loopOnce: true, fade: 0.08 });
+      },
+      respawn: () => {
+        glbSoldier.alive = true;
+        glbFlashTimer = 0;
+        if (glbFlash) glbFlash.visible = false;
+        anim.play('Idle', { fade: 0.12 });
+      },
+      update: (dt: number) => {
+        anim.update(dt);
+        if (glbFlash) {
+          if (glbFlashTimer > 0) {
+            glbFlashTimer -= dt;
+            glbFlash.visible = glbSoldier.alive && glbFlashTimer > 0;
+            if (glbFlash.visible) glbFlash.rotation.z = Math.random() * Math.PI * 2;
+          } else {
+            glbFlash.visible = false;
+          }
+        }
+      },
     };
     anim.play('Idle');
     return glbSoldier;
   }
 
-  // ---- Body: blocky (Roblox-style, when the model is loaded) or classic articulated ----
+  // 2. Fallback when no rigged GLB is present: classic BlockySoldier (preferred over thin boxes)
   const B = (blockyBuilder && AssetLoader.getCached('soldier_noob'))
     ? blockyBuilder(team, variant, root, tagHit)
     : buildClassicBody(team, variant, root, tagHit);

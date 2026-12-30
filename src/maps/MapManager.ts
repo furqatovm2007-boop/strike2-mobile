@@ -8,6 +8,8 @@ import type { BotWaypoint, BuiltMap, GameModeId, MapId, MapMeta, SpawnPoint } fr
 import { DUSTLINE_META, buildDustline } from './Dustline';
 import { MIRAGE_YARD_META, buildMirageYard } from './MirageYard';
 import { CARGO_AIM_META, buildCargoAim } from './CargoAim';
+import type { ColorGradePreset } from '../engine/PostFX';
+import { dressAndBatchMap } from './MapDresser';
 
 export interface GameModeMeta {
   id: GameModeId;
@@ -42,6 +44,55 @@ export const GAME_MODES: GameModeMeta[] = [
     desc: 'Explore lanes, ramps & angles with low-pressure bots',
   },
 ];
+
+/** Per-map HDRI IBL + filmic color-grade profiles. */
+const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; grade: ColorGradePreset }> = {
+  dustline: {
+    hdri: 'goegap',
+    envIntensity: 1.0,
+    grade: { tint: [1.02, 1.0, 0.98], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.75 },
+  },
+  mirage_yard: {
+    hdri: 'goegap',
+    envIntensity: 1.0,
+    grade: { tint: [1.02, 1.0, 0.98], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.75 },
+  },
+  cargo_aim: {
+    hdri: 'cannon',
+    envIntensity: 1.0,
+    grade: { tint: [0.98, 1.0, 1.02], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.8 },
+  },
+  bazaar: {
+    hdri: 'goegap',
+    envIntensity: 1.0,
+    grade: { tint: [1.02, 1.0, 0.97], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.8 },
+  },
+  office: {
+    hdri: 'ferndale_studio_01',
+    envIntensity: 1.0,
+    grade: { tint: [0.99, 1.0, 1.01], contrast: 1.01, saturation: 1.0, vignette: 0.07, bloomScale: 0.7 },
+  },
+  arena: {
+    hdri: 'cannon',
+    envIntensity: 1.0,
+    grade: { tint: [0.99, 1.0, 1.02], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.8 },
+  },
+  frost: {
+    hdri: 'snowy_field',
+    envIntensity: 1.0,
+    grade: { tint: [0.97, 1.0, 1.03], contrast: 1.02, saturation: 1.01, vignette: 0.07, bloomScale: 0.65 },
+  },
+  harbor: {
+    hdri: 'kloppenheim_06',
+    envIntensity: 1.0,
+    grade: { tint: [1.0, 1.0, 1.0], contrast: 1.02, saturation: 1.03, vignette: 0.08, bloomScale: 0.8 },
+  },
+  railyard: {
+    hdri: 'twilight_sunset',
+    envIntensity: 0.95,
+    grade: { tint: [0.97, 0.99, 1.03], contrast: 1.03, saturation: 1.02, vignette: 0.10, bloomScale: 0.9 },
+  },
+};
 
 export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
   switch (mapId) {
@@ -140,8 +191,8 @@ function makeNameTag(name: string, team: 'ct' | 't') {
 
 /**
  * Runtime map & bot orchestrator:
- * - Loads/unloads the 3 multi-lane CS2-style tactical maps into scene + physics
- * - Refits sun shadows, fog, and radar metadata per map
+ * - Loads/unloads the 9 multi-lane tactical maps into scene + physics
+ * - Refits sun shadows, HDRI IBL, fog, color grading, and radar metadata per map
  * - Runs articulated CT/T bots with elevation climbing (`getGroundY`) and LOS checks
  */
 export class MapManager {
@@ -177,13 +228,14 @@ export class MapManager {
 
     // Build selected map
     const built = buildMapById(mapId, this.physics);
+    dressAndBatchMap(built, this.physics);
 
     this.currentMap = built;
     this.currentMapId = mapId;
     this.currentModeId = modeId;
     this.engine.scene.add(built.group);
 
-    // Tune lighting shadow frustum & atmospheric fog per map
+    // Tune lighting shadow frustum, HDRI IBL, fog & color grade per map
     const m = built.meta;
     this.engine.fitShadowFrustum(m.shadowHalfW, m.shadowHalfH, 6, 155);
     this.engine.sun.target.position.set(
@@ -193,7 +245,7 @@ export class MapManager {
     );
     this.engine.sun.target.updateMatrixWorld();
     this.engine.scene.fog = new THREE.FogExp2(m.fogColor, m.fogDensity);
-    this.applyAtmosphere(m.atmo);
+    this.applyAtmosphere(m.atmo, mapId);
 
     // Spawn articulated bots tuned to mode
     if (bots) this.spawnBotsForMode(built, modeId);
@@ -227,18 +279,24 @@ export class MapManager {
     return false;
   }
 
-  private applyAtmosphere(a: MapMeta['atmo']) {
+  private applyAtmosphere(a: MapMeta['atmo'], mapId: MapId) {
     const e = this.engine;
+    const profile = MAP_VISUAL_PROFILES[mapId] ?? MAP_VISUAL_PROFILES.dustline;
+
     e.scene.background = makeSkyTexture(a?.sky);
+    e.setMapEnvironment(profile.hdri, a?.sky, profile.envIntensity);
+    e.setColorGrade(profile.grade);
+
     e.sun.color.setHex(a?.sun?.color ?? 0xfff0d4);
     e.sun.intensity = a?.sun?.intensity ?? 2.85;
     const sp = a?.sun?.pos ?? [32, 54, 24];
     const t = e.sun.target.position;
     e.sun.position.set(t.x + sp[0], sp[1], t.z + sp[2]);
+
     e.hemi.color.setHex(a?.hemi?.sky ?? 0xbcdbff);
     e.hemi.groundColor.setHex(a?.hemi?.ground ?? 0x9e774d);
     e.hemi.intensity = a?.hemi?.intensity ?? 0.78;
-    e.renderer.toneMappingExposure = a?.exposure ?? 1.1;
+    e.renderer.toneMappingExposure = a?.exposure ?? 1.05;
   }
 
   respawnAllBots() {
@@ -330,7 +388,6 @@ export class MapManager {
   /** Every bot/remote kill: victim and the killer's team. */
   onKill: ((victim: BotTarget, killerTeam: 'ct' | 't' | null, killer?: BotTarget, headshot?: boolean) => void) | null = null;
 
-  /** Puts every bot back at its spawn, alive, for a new round. */
   /** Moves any bot standing on the player's spawn spot a few steps aside, so nobody blocks your view. */
   makeRoom(pos: THREE.Vector3) {
     for (const t of this.targets) {
@@ -597,14 +654,11 @@ export class MapManager {
       }
 
       // LOS-gated gunfire bursts so bots don't shoot through walls
-      // Bots need a reaction time with the target in sight, then fire short bursts.
       const D = DIFFICULTY[this.difficulty];
-      // Field of view: a target behind the bot is only noticed up close, or after the bot was shot
       const inView = (t.seeTimer ?? 0) > 0 || Math.abs(t.relYawRaw ?? 0) < 1.9 || bestDist < 5 || (t.alertT ?? 0) > 0;
       if (t.alertT) t.alertT = Math.max(0, t.alertT - dt);
       const visible = !!aimTarget && inView && bestDist < D.range && this.currentModeId !== 'practice' && this.hasLineOfSight(myEye, aimTarget);
       t.seeTimer = visible ? (t.seeTimer ?? 0) + dt : 0;
-      // Stand and fight for a few seconds at a time; bots on an objective path (bomb, defuse) keep moving
       t.engageCool = Math.max(0, (t.engageCool ?? 0) - dt);
       if (visible && !this.frozen && !t.path && t.engageCool <= 0) {
         t.engageT = 0.7;
@@ -619,7 +673,6 @@ export class MapManager {
         t.fireCd = t.burstLeft > 0 ? 0.11 : D.cd[0] + Math.random() * (D.cd[1] - D.cd[0]);
         s.triggerShoot();
         s.muzzle.getWorldPosition(this.tmpMuzzle);
-        // Accuracy falls with distance and while the bot is walking
         const moving = s.velocity.lengthSq() > 0.5 ? 0.7 : 1;
         const chance = D.hit * moving * THREE.MathUtils.clamp(1.25 - bestDist / D.range, 0.25, 1.1);
         const hit = Math.random() < chance;

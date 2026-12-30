@@ -59,3 +59,8 @@ CC BY 4.0 and CC BY-SA 4.0 require these credits to stay visible to players (for
 
 ## Code libraries
 - **PeerJS** (online play) — MIT licence, https://github.com/peers/peerjs
+
+## Environment HDRIs & PBR Textures (CC0)
+- **HDRIs** (`public/hdri/*.hdr`) — **Poly Haven** (https://polyhaven.com/hdris), **CC0 1.0 Universal**: `goegap`, `cannon`, `ferndale_studio_01`, `snowy_field`, `kloppenheim_06`, `twilight_sunset`.
+- **PBR Surface Textures** (`public/textures/*`) — **Poly Haven** (https://polyhaven.com/textures) & **ambientCG** (https://ambientcg.com), **CC0 1.0 Universal**: `plaster_stone_wall_02`, `concrete_wall_008`, `rusty_corrugated_iron`, `snow_02`, `square_tiles_03`, `wood_planks`, `Ground054`, `PaintedPlaster001`, `Bricks053`, `Asphalt026C`.
+- **Optional rigged soldier model** (`public/models/soldier.glb`) — **Quaternius** (https://quaternius.com/packs/ultimatemodularcharacters.html), **CC0 1.0 Universal** (when installed manually; otherwise falls back to `BlockySoldier`).

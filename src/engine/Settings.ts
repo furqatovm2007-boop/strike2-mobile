@@ -1,5 +1,14 @@
 import type { WeaponId } from '../weapons/WeaponDefs';
-/** Persistent CS2-style user settings stored in localStorage. */
+
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+
+export const QUALITY_SUMMARY: Record<GraphicsQuality, string> = {
+  low: 'Mobile performance · No shadows or post-FX · 1x DPR',
+  medium: 'Balanced · Soft 1024px shadows · Bloom & color grade',
+  high: 'PC Ultra · Soft 2048px shadows · SSAO, bloom & color grade',
+};
+
+/** Persistent user settings stored in localStorage. */
 export interface CrosshairSettings {
   style: 'static' | 'dynamic';
   r: number;
@@ -32,7 +41,7 @@ export interface GameSettings {
   touchPositions: Record<string, TouchButtonPos>;
 
   // Video & Viewmodel
-  quality: 'low' | 'medium' | 'high';
+  quality: GraphicsQuality;
   shadows: boolean;
   resScale: number;
   fov: number;
@@ -72,6 +81,14 @@ export function getCrosshairColor(ch: CrosshairSettings): string {
 
 const KEY = 'strike2.settings.v1';
 
+function detectDefaultQuality(): GraphicsQuality {
+  if (typeof window === 'undefined') return 'medium';
+  const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  const smallScreen = Math.min(window.innerWidth, window.innerHeight) < 600;
+  if (isTouch && smallScreen) return 'low';
+  return 'medium';
+}
+
 export const DEFAULT_SETTINGS: GameSettings = {
   sensX: 1.0,
   sensY: 1.0,
@@ -84,7 +101,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   touchButtonOpacity: 0.88,
   touchPositions: {},
 
-  quality: 'medium',
+  quality: detectDefaultQuality(),
   shadows: true,
   resScale: 1.0,
   fov: 80,
@@ -143,12 +160,18 @@ class SettingsStore {
       ? savedCh.style
       : base.crosshair.style;
 
+    const qualityVal: GraphicsQuality =
+      saved.quality === 'low' || saved.quality === 'medium' || saved.quality === 'high'
+        ? saved.quality
+        : base.quality;
+
     // Migrate old gunshot sfxVolume if present
     const legacySfx = typeof saved.sfxVolume === 'number' ? saved.sfxVolume : undefined;
 
     this.data = {
       ...base,
       ...(saved as Partial<GameSettings>),
+      quality: qualityVal,
       gunshotVolume: typeof saved.gunshotVolume === 'number'
         ? saved.gunshotVolume
         : (legacySfx ?? base.gunshotVolume),

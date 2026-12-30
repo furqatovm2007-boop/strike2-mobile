@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "vite --host",
+    "fetch-assets": "node tools/fetch-assets.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host"
   },
