@@ -41,11 +41,15 @@ const BIOME_PALETTE: Record<MapId, {
   lampIntensity: number;
   shrub: number;
   indoor?: boolean;
+  /** Natural rock: no windows, pipes or trim on the walls. */
+  plain?: boolean;
   snow?: boolean;
 }> = {
   silk:        { trim: 0xa08468, pipe: 0x4f4a46, windowGlass: 0x1a2630, lampColor: 0xffd9a0, lampIntensity: 2.3, shrub: 0x5f7038 },
   dam:         { trim: 0x929a9e, pipe: 0x3f6473, windowGlass: 0x1d2a38, lampColor: 0xe6f0ff, lampIntensity: 2.2, shrub: 0x4b6a3e },
   lodge:       { trim: 0x8b6a48, pipe: 0x4a5562, windowGlass: 0x2c2a26, lampColor: 0xffc880, lampIntensity: 2.6, shrub: 0xd9e3ee, snow: true },
+  neon:        { trim: 0x3c404c, pipe: 0x353a46, windowGlass: 0x1a2236, lampColor: 0x8fe8ff, lampIntensity: 3, shrub: 0x33483a, indoor: true },
+  canyon:      { trim: 0x9a5a3c, pipe: 0x5a4030, windowGlass: 0x2a201a, lampColor: 0xffc070, lampIntensity: 2.4, shrub: 0x7a7a42, plain: true },
   port:        { trim: 0x7f8488, pipe: 0x4c545b, windowGlass: 0x1c2a34, lampColor: 0xffc890, lampIntensity: 2.6, shrub: 0x5d6a48, indoor: true },
   terminal:    { trim: 0xb4bbc0, pipe: 0x5d666d, windowGlass: 0x1c2c38, lampColor: 0xe8f2ff, lampIntensity: 2.2, shrub: 0x5d7a45, indoor: true },
   village:     { trim: 0x8b7a60, pipe: 0x4f4a44, windowGlass: 0x1a2630, lampColor: 0xffc880, lampIntensity: 2.4, shrub: 0x3f6b30 },
@@ -220,6 +224,7 @@ export function dressAndBatchMap(built: BuiltMap, physics: PhysicsWorld) {
   };
 
   for (const c of physics.colliders as Collider[]) {
+    if (pal.plain) break;
     const w = c.max.x - c.min.x;
     const h = c.max.y - c.min.y;
     const d = c.max.z - c.min.z;

@@ -99,7 +99,7 @@ export function build(spec: MapSpec, physics: PhysicsWorld): BuiltMap {
 
 // ================= Dressing helpers (decoration only, cheap on mobile) =================
 let glowTex: THREE.CanvasTexture | null = null;
-function glowTexture() {
+export function glowTexture() {
   if (glowTex) return glowTex;
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d')!;
@@ -119,7 +119,7 @@ export const mat = (color: number, extra: Partial<THREE.MeshStandardMaterialPara
 };
 const DARK_METAL = mat(0x2b3036, { metalness: 0.7, roughness: 0.45 });
 
-function glow(b: MapBuilder, x: number, y: number, z: number, color: number, size: number) {
+export function glow(b: MapBuilder, x: number, y: number, z: number, color: number, size: number) {
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
   sp.position.set(x, y, z); sp.scale.setScalar(size);
   b.group.add(sp);

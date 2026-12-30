@@ -5,6 +5,7 @@ import { makeSkyTexture } from '../textures/ProceduralTextures';
 import { createTacticalSoldier, type HitZone, type TacticalSoldier } from '../characters/ProceduralSoldier';
 import type { BotWaypoint, BuiltMap, GameModeId, MapId, MapMeta, SpawnPoint } from './MapBuilder';
 import { AssetLoader } from '../engine/AssetLoader';
+import { CANYON_META, NEON_META, buildCanyon, buildNeon } from './NightCanyonMaps';
 import { PORT_META, TERMINAL_META, buildPort, buildTerminal } from './BigMaps';
 import { VILLAGE_META, buildVillage } from './TownMaps';
 import { AQUA_META, DUEL_META, buildAqua, buildDuelDeck } from './FunMaps';
@@ -60,6 +61,8 @@ export const GAME_MODES: GameModeMeta[] = [
 
 /** Per-map HDRI IBL + filmic color-grade profiles. */
 const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; grade: ColorGradePreset }> = {
+  neon: { hdri: 'night', envIntensity: 1.0, grade: { tint: [0.98, 0.99, 1.04], contrast: 1.04, saturation: 1.12, vignette: 0.12, bloomScale: 1.25 } },
+  canyon: { hdri: 'day', envIntensity: 0.95, grade: { tint: [1.03, 1.0, 0.96], contrast: 1.04, saturation: 1.06, vignette: 0.08, bloomScale: 0.65 } },
   port: { hdri: 'sunset', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.98], contrast: 1.03, saturation: 1.04, vignette: 0.08, bloomScale: 0.75 } },
   terminal: { hdri: 'day', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.03, saturation: 1.02, vignette: 0.07, bloomScale: 0.7 } },
   village: { hdri: 'field', envIntensity: 1.0, grade: { tint: [1.01, 1.0, 0.99], contrast: 1.03, saturation: 1.04, vignette: 0.07, bloomScale: 0.65 } },
@@ -72,6 +75,8 @@ const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; g
 
 export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
   switch (mapId) {
+    case 'neon': return buildNeon(physics);
+    case 'canyon': return buildCanyon(physics);
     case 'terminal': return buildTerminal(physics);
     case 'village': return buildVillage(physics);
     case 'aqua': return buildAqua(physics);
@@ -84,6 +89,8 @@ export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
 }
 
 export const MAP_METAS: MapMeta[] = [
+  NEON_META,
+  CANYON_META,
   PORT_META,
   TERMINAL_META,
   VILLAGE_META,

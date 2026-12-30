@@ -36,6 +36,7 @@ function render(renderer: THREE.WebGLRenderer, env: THREE.Texture | null, id: Ma
   sun.target.position.copy(built.orbitCenter);
   scene.add(sun, sun.target);
   scene.environment = env;
+  if (a?.night) scene.environmentIntensity = 0.3;
 
   const cam = new THREE.PerspectiveCamera(46, W / H, 0.5, 400);
   const c = built.orbitCenter, r = built.orbitRadius;

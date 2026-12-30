@@ -5,6 +5,22 @@ import {
   type SkyStyle,
 } from '../textures/ProceduralTextures';
 
+/** Light of a city at night, drawn here: dark blue sky, coloured shop light round the horizon. */
+function nightGlow() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const g = c.getContext('2d')!, sky = g.createLinearGradient(0, 0, 0, 256);
+  for (const [o, k] of [[0, '#26345c'], [0.4, '#33406e'], [0.52, '#4a3f66'], [0.6, '#20222e'], [1, '#17181f']] as const) sky.addColorStop(o, k);
+  g.fillStyle = sky; g.fillRect(0, 0, 512, 256);
+  g.globalCompositeOperation = 'lighter';
+  ['255,60,170', '40,200,255', '255,170,70', '150,90,255', '60,255,200', '255,90,90', '90,150,255', '255,210,140'].forEach((k, i) => {
+    const x = 32 + i * 64, y = 108 + (i * 37) % 22, r = 40 + (i * 13) % 18, d = g.createRadialGradient(x, y, 0, x, y, r);
+    d.addColorStop(0, `rgba(${k},0.95)`); d.addColorStop(0.35, `rgba(${k},0.4)`); d.addColorStop(1, `rgba(${k},0)`);
+    g.fillStyle = d; g.fillRect(x - r, y - r, r * 2, r * 2);
+  });
+  const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 /**
  * Lazy-loads per-map CC0 HDRI environment maps from `/public/hdri/<id>.hdr`,
  * converts them into GPU PMREM cubemaps for image-based lighting (IBL), and
@@ -41,6 +57,12 @@ export class EnvironmentManager {
   private loadHDRI(id: string): Promise<THREE.Texture | null> {
     const cached = this.cache.get(`hdr:${id}`);
     if (cached) return Promise.resolve(cached);
+
+    if (id === 'night') {
+      const rt = this.pmrem.fromEquirectangular(nightGlow());
+      this.cache.set('hdr:night', rt.texture);
+      return Promise.resolve(rt.texture);
+    }
 
     const inflight = this.pending.get(id);
     if (inflight) return inflight;
@@ -88,6 +110,7 @@ export class EnvironmentManager {
   /** Swaps in the real sky photo that belongs to an HDRI (the drawn sky shows until it arrives). */
   loadSkyPhoto(id: string, onReady: (tex: THREE.Texture) => void) {
     const req = ++this.skyRequest;
+    if (id === 'night') return; // the drawn sky stays
     let p = this.skies.get(id);
     if (!p) {
       p = new THREE.TextureLoader().loadAsync(`./hdri/${id}_sky.webp`).then(t => {

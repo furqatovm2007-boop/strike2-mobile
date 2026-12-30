@@ -3,7 +3,7 @@ import { PhysicsWorld, type Collider } from '../engine/Physics';
 import type { WeaponId } from '../weapons/WeaponDefs';
 import { texturedMaterial, type TextureKind, type SkyStyle } from '../textures/ProceduralTextures';
 
-export type MapId = 'port' | 'terminal' | 'village' | 'silk' | 'dam' | 'lodge' | 'aqua' | 'duel_deck';
+export type MapId = 'neon' | 'canyon' | 'port' | 'terminal' | 'village' | 'silk' | 'dam' | 'lodge' | 'aqua' | 'duel_deck';
 
 /** Per-map light and sky. Anything left out keeps the default sunny desert look. */
 export interface Atmosphere {
@@ -11,6 +11,8 @@ export interface Atmosphere {
   sun?: { color: number; intensity: number; pos?: [number, number, number] };
   hemi?: { sky: number; ground: number; intensity: number };
   exposure?: number;
+  /** Dark map: the lobby picture turns the daylight reflections down. */
+  night?: boolean;
 }
 export type GameModeId = 'defusal' | 'tdm' | 'gungame' | 'zombie' | 'practice' | 'duel';
 

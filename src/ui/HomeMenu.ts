@@ -1,5 +1,7 @@
 import { AudioEngine } from '../audio/AudioEngine';
 import { Settings } from '../engine/Settings';
+import { MAP_METAS } from '../maps/MapManager';
+import { WEAPON_LIST } from '../weapons/WeaponDefs';
 
 const ico = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
@@ -49,7 +51,7 @@ export class HomeMenu {
         <div class="intro-load-t">LOADING 0%</div>
         <div class="intro-tap hidden">TAP TO START</div>
       </div>
-      <div class="intro-foot">5v5 · 6 MAPS · 32 WEAPONS · PLAY WITH FRIENDS</div>`;
+      <div class="intro-foot">5v5 · 8v8 · ${MAP_METAS.length} MAPS · ${WEAPON_LIST.length} WEAPONS · PLAY WITH FRIENDS</div>`;
     parent.appendChild(this.splash);
     this.bar = this.splash.querySelector('.intro-load i')!;
     this.barText = this.splash.querySelector('.intro-load-t')!;
@@ -120,7 +122,7 @@ export class HomeMenu {
         <button type="button" class="home-icon-btn" data-act="settings" aria-label="Settings">${I.settings}</button>
       </header>
       <nav class="home-tiles">
-        <button type="button" class="home-tile home-play" data-act="play">${I.play}<span><b>PLAY</b><small>Bots · 13 maps · 5 modes</small></span></button>
+        <button type="button" class="home-tile home-play" data-act="play">${I.play}<span><b>PLAY</b><small>Bots · ${MAP_METAS.length} maps · 5 modes</small></span></button>
         <button type="button" class="home-tile home-online" data-act="online">${I.online}<span><b>FRIENDS / ONLINE</b><small>Party up to 5 v 5</small></span></button>
         <button type="button" class="home-tile" data-act="loadout">${I.loadout}<span><b>LOADOUT</b><small>${l ? `${l.primary.toUpperCase()} + ${l.secondary.toUpperCase()}` : 'Pick your guns'}</small></span></button>
         <button type="button" class="home-tile" data-act="skins">${I.skins}<span><b>SKINS</b><small>Paint your guns</small></span></button>
