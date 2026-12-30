@@ -58,6 +58,8 @@ const BIOME_PALETTE: Record<MapId, {
   silk:        { trim: 0xa08468, pipe: 0x4f4a46, windowGlass: 0x1a2630, lampColor: 0xffd9a0, lampIntensity: 2.3, shrub: 0x5f7038 },
   dam:         { trim: 0x929a9e, pipe: 0x3f6473, windowGlass: 0x1d2a38, lampColor: 0xe6f0ff, lampIntensity: 2.2, shrub: 0x4b6a3e },
   lodge:       { trim: 0x8b6a48, pipe: 0x4a5562, windowGlass: 0x2c2a26, lampColor: 0xffc880, lampIntensity: 2.6, shrub: 0xd9e3ee, snow: true },
+  aqua:        { trim: 0xe4ecee, pipe: 0x8fa3aa, windowGlass: 0x2a5866, lampColor: 0xf2fbff, lampIntensity: 2.0, shrub: 0x3f7a43, indoor: true },
+  duel_deck:   { trim: 0x6d6a78, pipe: 0x4a4854, windowGlass: 0x1a1d2e, lampColor: 0xffc890, lampIntensity: 3.0, shrub: 0x48523d, indoor: true },
   downtown:    { trim: 0x8a9098, pipe: 0x4c535a, windowGlass: 0x1d2a38, lampColor: 0xffe2b0, lampIntensity: 2.4, shrub: 0x4b6a3e },
 };
 

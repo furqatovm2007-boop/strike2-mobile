@@ -10,6 +10,7 @@ type Phase = 'freeze' | 'live' | 'planted' | 'post' | 'over';
 
 export const FREEZE_TIME = 4;
 export const ROUND_TIME = 115;
+export const DUEL_ROUND_TIME = 45;
 export const BOMB_TIME = 40;
 export const PLANT_TIME = 3.2;
 export const DEFUSE_TIME = 5;
@@ -46,6 +47,7 @@ export interface MatchDeps {
   /** Player feet position. */
   playerPos(): THREE.Vector3;
   playerAlive(): boolean;
+  playerHp(): number;
   /** Horizontal speed in m/s (planting/defusing needs you to stand still). */
   playerSpeed(): number;
   damagePlayer(dmg: number): void;
@@ -64,7 +66,7 @@ export interface MatchDeps {
  * Counter-Terrorists defuse, round money, first to 8 rounds or most rounds when time is up.
  */
 export class Match {
-  mode: 'tdm' | 'defusal' | 'zombie' | null = null;
+  mode: 'tdm' | 'defusal' | 'zombie' | 'duel' | null = null;
   /** Zombie mode: seconds until the first humans turn. */
   infectT = 0;
   side: Side = 'ct';
@@ -146,9 +148,9 @@ export class Match {
   }
 
   get active() { return this.mode !== null && this.phase !== 'over'; }
-  get noRespawn() { return this.mode === 'defusal' || this.mode === 'zombie'; }
+  get noRespawn() { return this.mode === 'defusal' || this.mode === 'zombie' || this.mode === 'duel'; }
   /** True while the player may not move (round freeze time). */
-  get frozen() { return this.mode === 'defusal' && this.phase === 'freeze'; }
+  get frozen() { return (this.mode === 'defusal' || this.mode === 'duel') && this.phase === 'freeze'; }
 
   /** Clock shown in the HUD: freeze, round, or bomb countdown. */
   get clock() {
@@ -159,7 +161,7 @@ export class Match {
   /** Offline, or the online party leader: this game decides the rules. */
   get authority() { const n = this.d.net(); return !n || n.isHost; }
 
-  start(mode: 'tdm' | 'defusal' | 'zombie', side: Side, minutes: number) {
+  start(mode: 'tdm' | 'defusal' | 'zombie' | 'duel', side: Side, minutes: number) {
     this.mode = mode;
     this.side = side;
     this.score = { ct: 0, t: 0 };
@@ -167,12 +169,12 @@ export class Match {
     this.round = 0;
     this.ui.classList.remove('hidden');
     const mm = this.d.mapMgr;
-    mm.noRespawn = mode === 'defusal';
+    mm.noRespawn = mode === 'defusal' || mode === 'duel';
     this.infectT = 0;
     this.bombMesh.removeFromParent();
     this.remoteAct = null;
     this.waitingAck = false;
-    if (mode === 'defusal' && mm.currentMap) {
+    if ((mode === 'defusal' || mode === 'duel') && mm.currentMap) {
       this.nav = new NavGraph(mm['physics'], mm.currentMap.botRoutes, mm.currentMap.navPaths, mm.currentMap.meta.bounds);
       if (this.authority) this.newRound(true);
       else {
@@ -234,6 +236,7 @@ export class Match {
     this.guardsSent = false;
     this.holding = false;
     const map = mm.currentMap!;
+    if (this.mode === 'duel') { this.setBomb('gone', null); this.repathT = 3; this.roundBanner(); return; }
     map.group.add(this.bombMesh);
     // Bomb goes to a random Terrorist player (the local player offline), otherwise to a T bot
     const humans: (BotTarget | 'player')[] = mm.targets.filter(t => t.remoteId && t.soldier.team === 't');
@@ -252,6 +255,7 @@ export class Match {
   }
 
   private roundBanner() {
+    if (this.mode === 'duel') { this.showBanner(`ROUND ${this.round}`, `First to ${ROUNDS_TO_WIN} · Deagle only`, 2.2); return; }
     this.showBanner(`ROUND ${this.round}`, this.matchLeft <= 0 ? 'LAST ROUND' : `First to ${ROUNDS_TO_WIN} · ${this.side === 'ct' ? 'Defend the bombsites' : 'Plant the bomb'}`, 2.2);
   }
 
@@ -414,6 +418,7 @@ export class Match {
     const mine = winner === this.side;
     this.showBanner(winner === 'ct' ? 'COUNTER-TERRORISTS WIN' : 'TERRORISTS WIN', reason, POST_TIME, winner === 'ct' ? 'ct' : 't');
     AudioEngine.playRadio(winner === 'ct' ? 'ct_win' : 't_win');
+    if (this.mode === 'duel') return;
     this.d.addMoney(mine ? WIN_MONEY : LOSS_MONEY, mine ? 'ROUND WON' : 'ROUND LOST');
     if (planted && this.side === 't' && !mine) this.d.addMoney(PLANT_MONEY, 'BOMB PLANTED');
   }
@@ -466,7 +471,7 @@ export class Match {
     if (this.phase === 'freeze') {
       if (lead && this.phaseLeft <= 0) {
         this.phase = 'live';
-        this.phaseLeft = ROUND_TIME;
+        this.phaseLeft = this.mode === 'duel' ? DUEL_ROUND_TIME : ROUND_TIME;
         mm.frozen = false;
         AudioEngine.playRadio('round_start');
         this.broadcast();
@@ -479,6 +484,8 @@ export class Match {
       this.updateUi(pos, alive);
       return;
     }
+
+    if (this.mode === 'duel') { this.updateDuel(dt); return; }
 
     // The carrier died: drop the bomb where they fell
     if (lead && this.bomb === 'carried') {
@@ -689,6 +696,38 @@ export class Match {
     if (label) {
       this.progLbl.textContent = label;
       this.progBar.style.width = `${Math.min(100, prog * 100)}%`;
+    }
+  }
+
+  /** Duel: last side standing takes the round; when time is up the healthier side does. */
+  private updateDuel(dt: number) {
+    const mm = this.d.mapMgr, ct = this.teamAlive('ct'), t = this.teamAlive('t');
+    if (!t) { this.endRound('ct', 'Duel won'); return; }
+    if (!ct) { this.endRound('t', 'Duel won'); return; }
+    if (this.phaseLeft <= 0) {
+      const hp = (s: Side) => mm.targets.reduce((n, b) => n + (b.soldier.team === s && b.downTimer <= 0 ? b.hp : 0), 0)
+        + (this.side === s && this.d.playerAlive() ? this.d.playerHp() : 0);
+      const a = hp('ct'), b = hp('t');
+      if (a === b) { this.phaseLeft = 10; this.d.toast('OVERTIME · 10 SECONDS'); }
+      else this.endRound(a > b ? 'ct' : 't', 'Time up · more health left');
+      return;
+    }
+    // Nobody hides for long: bots go looking for the nearest opponent, and stop to shoot when they see one
+    this.repathT -= dt;
+    if (this.repathT > 0 || !this.nav) return;
+    this.repathT = 0.6;
+    for (const bot of mm.targets) {
+      if (bot.downTimer > 0) continue;
+      if ((bot.seeTimer ?? 0) > 0) { mm.setPath(bot, null); continue; }
+      if (bot.path && !bot.atGoal && Math.random() < 0.7) continue;
+      let goal: THREE.Vector3 | null = this.side !== bot.soldier.team && this.d.playerAlive() ? this.d.playerPos() : null;
+      let bd = goal ? bot.group.position.distanceTo(goal) : 1e9;
+      for (const o of mm.targets) {
+        if (o.downTimer > 0 || o.soldier.team === bot.soldier.team) continue;
+        const d = bot.group.position.distanceTo(o.group.position);
+        if (d < bd) { bd = d; goal = o.group.position; }
+      }
+      if (goal) mm.setPath(bot, this.nav.path(bot.group.position, goal));
     }
   }
 

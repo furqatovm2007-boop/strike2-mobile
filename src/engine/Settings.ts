@@ -54,6 +54,8 @@ export interface GameSettings {
   difficulty: 'easy' | 'normal' | 'hard';
   /** Offline match length in minutes (bomb defusal and team deathmatch). */
   matchMinutes: number;
+  /** Players per side in Deagle Duel. */
+  duelSize: 1 | 2;
   /** Chosen agent (character) index per side. */
   agents: { ct: number; t: number };
   /** Painted weapon finishes, per gun. */
@@ -115,6 +117,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   loadout: { primary: 'ak47', secondary: 'deagle' },
   difficulty: 'normal',
   matchMinutes: 5,
+  duelSize: 1,
   agents: { ct: 0, t: 0 },
   skins: {},
   viewmodelPreset: 'classic',

@@ -15,6 +15,7 @@ import { WEAPONS, WEAPON_LIST, weaponCategory, type WeaponId } from './weapons/W
 import { TouchControls } from './controls/TouchControls';
 import { DesktopControls } from './controls/DesktopControls';
 import { AudioEngine } from './audio/AudioEngine';
+import { Pickups } from './game/Pickups';
 import { GAME_MODES, MapManager } from './maps/MapManager';
 import type { GameModeId, MapId } from './maps/MapBuilder';
 import { Hud, type RadarBlip } from './ui/Hud';
@@ -121,6 +122,7 @@ const match = new Match({
   playerPos: () => player.pos,
   playerAlive: () => (onlineGame.active ? !onlineGame.dead : !life.dead) && !inMenu,
   playerSpeed: () => Math.hypot(player.vel.x, player.vel.z),
+  playerHp: () => life.hp,
   damagePlayer: dmg => {
     if (onlineGame.active) { onlineGame.selfDamage(dmg); return; }
     if (life.dead) return;
@@ -138,7 +140,8 @@ const match = new Match({
     lifeDeath.classList.add('hidden');
     engine.viewScene.visible = true;
     spectateIdx = 0;
-    if (!keepGear) eco.loseGear(currentLoadout().secondary);
+    if (!keepGear) eco.loseGear(startPistol());
+    pickups.reset();
     applyEconomy();
     buyMenu.startBuyTime();
   },
@@ -178,7 +181,7 @@ function showMatchEnd(winner: 'ct' | 't' | null, score: { ct: number; t: number 
   const won = winner === mapMgr.playerTeam;
   const title = winner === null ? 'DRAW' : won ? 'VICTORY' : 'DEFEAT';
   const zm = activeMode === 'zombie';
-  const unit = zm ? 'ALIVE' : activeMode === 'defusal' ? 'ROUNDS' : 'KILLS';
+  const unit = zm ? 'ALIVE' : activeMode === 'defusal' || activeMode === 'duel' ? 'ROUNDS' : 'KILLS';
   matchEnd.innerHTML = `
     <div class="me-card ${winner === null ? '' : won ? 'win' : 'loss'}">
       <div class="me-title">${title}</div>
@@ -193,6 +196,37 @@ function showMatchEnd(winner: 'ct' | 't' | null, score: { ct: number; t: number 
   matchEnd.classList.remove('hidden');
   matchEnd.querySelector('.me-again')!.addEventListener('click', () => { matchEnd.classList.add('hidden'); startMatch(lastStart.mode, lastStart.map); });
   matchEnd.querySelector('.me-menu')!.addEventListener('click', () => { matchEnd.classList.add('hidden'); enterMenuMode(); });
+}
+
+const pickups = new Pickups();
+const pickBtn = document.createElement('button');
+pickBtn.type = 'button';
+pickBtn.className = 'pick-btn hidden';
+uiRoot.appendChild(pickBtn);
+let pickTap = false;
+pickBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); pickTap = true; });
+
+/** The pistol everyone starts with. */
+const startPistol = (): WeaponId => activeMode === 'duel' ? 'deagle' : currentLoadout().secondary;
+
+/** First gun: walk over it. Swapping the one you hold: the button, or E on a keyboard. */
+function updatePickups(dt: number) {
+  if (!pickups.active) return;
+  pickups.update(dt, player.pos);
+  const it = pickups.near && pickups.near.id !== eco.primary ? pickups.near : null;
+  if (it && (!eco.primary || pickTap || input.usePressed)) {
+    const id = pickups.take()!;
+    eco.primary = id;
+    applyEconomy(id);
+    AudioEngine.playEquip();
+    hud.showToast(`PICKED UP · ${WEAPONS[id].name}`);
+    pickBtn.classList.add('hidden');
+  } else {
+    pickBtn.classList.toggle('hidden', !it);
+    const label = it ? `TAKE ${WEAPONS[it.id].shortName}${desktop.mouseMode ? ' [E]' : ''}` : '';
+    if (it && pickBtn.textContent !== label) pickBtn.textContent = label;
+  }
+  pickTap = false;
 }
 
 function spawnPoints() {
@@ -227,6 +261,7 @@ function enterMenuMode() {
   match.stop();
   matchOver = false;
   matchEnd.classList.add('hidden');
+  pickBtn.classList.add('hidden');
   desktop.release();
   clearHeldInputs();
   desktop.setEnabled(false);
@@ -384,9 +419,14 @@ function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
   matchEnd.classList.add('hidden');
   lastStart = { mode: modeId, map: mapId };
   // Offline you play the side picked on the home screen (practice and gun game are always CT)
-  mapMgr.playerTeam = bots && (modeId === 'defusal' || modeId === 'tdm') ? showcaseTeam : 'ct';
+  mapMgr.playerTeam = bots && (modeId === 'defusal' || modeId === 'tdm' || modeId === 'duel') ? showcaseTeam : 'ct';
   match.stop();
+  mapMgr.duelSize = Settings.data.duelSize ?? 1;
   const spawn = mapMgr.loadMap(mapId, modeId, bots);
+  // Guns on the floor replace the shop; a duel is Deagle and knife only
+  pickups.load(modeId === 'gungame' || modeId === 'duel' ? null : mapMgr.currentMap, physics);
+  buyMenu.closed = pickups.active || modeId === 'duel';
+  pickBtn.classList.add('hidden');
   effects.clear();
   player.spawn(spawn.x, spawn.y, spawn.z, spawn.yaw); mapMgr.makeRoom(player.pos);
   hud.resetScore();
@@ -400,7 +440,7 @@ function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
     viewmodel.setLoadout([GG_ORDER[0], 'knife']);
     viewmodel.equip(GG_ORDER[0], true);
   } else {
-    eco.reset(currentLoadout().secondary);
+    eco.reset(startPistol());
     applyEconomy();
   }
   syncWeaponUi();
@@ -420,7 +460,7 @@ function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
   AudioEngine.playRadio('round_start');
   const team = mapMgr.playerTeam;
   setSleeveColor(AGENT_SLEEVE[team][(Settings.data.agents?.[team] ?? 0) % AGENT_SLEEVE[team].length]);
-  if (bots && (modeId === 'defusal' || modeId === 'tdm' || modeId === 'zombie')) {
+  if (bots && (modeId === 'defusal' || modeId === 'tdm' || modeId === 'zombie' || modeId === 'duel')) {
     // CS-style agent pick before the action starts; the match waits behind it
     paused = true;
     desktop.release();
@@ -436,6 +476,7 @@ function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
     });
   } else if (modeId !== 'gungame' && bots) buyMenu.startBuyTime();
   if (bots && (modeId === 'defusal' || modeId === 'tdm')) match.start(modeId, mapMgr.playerTeam, Settings.data.matchMinutes ?? 5);
+  else if (bots && modeId === 'duel') match.start('duel', mapMgr.playerTeam, 999);
   else if (bots && modeId === 'zombie') match.start('zombie', 'ct', Math.min(5, Settings.data.matchMinutes ?? 5));
 }
 
@@ -467,7 +508,7 @@ function offlineRespawn() {
     viewmodel.equip(w, true);
     syncWeaponUi();
   } else {
-    eco.loseGear(currentLoadout().secondary);
+    eco.loseGear(startPistol());
     applyEconomy();
     buyMenu.startBuyTime();
   }
@@ -480,7 +521,7 @@ function screenAngleTo(p: THREE.Vector3) {
   const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
   return Math.atan2(dx * rx + dz * rz, dx * fx + dz * fz);
 }
-const botGun = (team: 'ct' | 't'): WeaponId => team === 't' ? 'ak47' : 'm4a1s';
+const botGun = (team: 'ct' | 't'): WeaponId => activeMode === 'duel' ? 'deagle' : team === 't' ? 'ak47' : 'm4a1s';
 
 mapMgr.onPlayerHit = (dmg, from, hs, team, shooter) => {
   if (inMenu || onlineGame.active || life.dead || matchOver) return;
@@ -559,7 +600,7 @@ function registerKill(headshot = false, victim?: (typeof mapMgr.targets)[number]
     hud.pushKill(online.name, mapMgr.playerTeam, victim.name ?? 'Bot', victim.soldier.team, weapon ?? viewmodel.activeId, headshot, true);
   }
   match.onKill(mapMgr.playerTeam === 'ct' ? 't' : 'ct', mapMgr.playerTeam);
-  if (activeMode !== 'gungame' || onlineGame.active) {
+  if ((activeMode !== 'gungame' && activeMode !== 'duel') || onlineGame.active) {
     eco.addMoney(KILL_REWARD);
     hud.showToast(`+$${KILL_REWARD}`);
   }
@@ -635,7 +676,7 @@ pauseMenu.onLoadout = () => {
   pauseMenu.hide();
   loadoutMenu.open(currentLoadout(), l => {
     Settings.update({ loadout: l });
-    if (activeMode !== 'gungame') {
+    if (activeMode !== 'gungame' && !buyMenu.closed) {
       applyLoadout();
       syncWeaponUi();
       hud.showToast(`LOADOUT · ${WEAPONS[l.primary].shortName} + ${WEAPONS[l.secondary].shortName}`);
@@ -709,7 +750,7 @@ mapMgr.onBotFire = (from, to, team) => {
   effects.spawnTracer(from, to, team === 't' ? 0xffd080 : 0x9dd4ff);
   const dist = player.pos.distanceTo(from);
   const distScale = THREE.MathUtils.clamp(1 - dist / 46, 0.1, 0.5);
-  AudioEngine.playShot(team === 't' ? 'ak47' : 'm4a1s', distScale);
+  AudioEngine.playShot(botGun(team), distScale);
 };
 
 // Audio & grenade callbacks
@@ -913,6 +954,7 @@ engine.onUpdate((dt, time) => {
   const playerDead = onlineGame.active ? onlineGame.dead : life.dead;
   dmgFlash = Math.max(0, dmgFlash - dt * 1.2);
   lifeVignette.style.opacity = String(dmgFlash);
+  if (matchOver || paused || playerDead) pickBtn.classList.add('hidden');
   if (matchOver) { input.endFrame(); return; }
   buyMenu.update(dt, !paused && !playerDead);
   if ((!paused || onlineGame.active) && match.active) {
@@ -960,6 +1002,7 @@ engine.onUpdate((dt, time) => {
 
   desktop.poll();
   desktop.syncHint();
+  updatePickups(dt);
 
   if (input.reloadPressed) viewmodel.startReload();
   if (input.inspectPressed) viewmodel.startInspect();
@@ -1110,7 +1153,7 @@ engine.onUpdate((dt, time) => {
     ctAliveCount: ctAlive,
     zoneName: mapMgr.getZoneName(player.pos.x, player.pos.z),
     radarScale: meta?.radarScale,
-    sites: meta?.previewSites,
+    sites: activeMode === 'duel' ? [] : meta?.previewSites,
   });
 
   input.endFrame();
@@ -1120,7 +1163,7 @@ engine.start();
 
 // `?debug` exposes internals for automated browser checks (no effect on normal play)
 if (new URLSearchParams(location.search).has('debug')) {
-  (window as unknown as { __s2: unknown }).__s2 = { viewmodel, engine, player, mapMgr, effects, input, AssetLoader, startMatch, syncWeaponUi, WEAPONS, createTacticalSoldier, online, onlineGame, life, eco, buyMenu, home, hud, THREE, match, agentPicker, touch };
+  (window as unknown as { __s2: unknown }).__s2 = { viewmodel, engine, player, mapMgr, effects, input, AssetLoader, startMatch, syncWeaponUi, WEAPONS, createTacticalSoldier, online, onlineGame, life, eco, pickups, buyMenu, menu, home, hud, THREE, match, agentPicker, touch };
 }
 
 // ---------- Installable app (PWA): offline start + "Add to Home screen" ----------

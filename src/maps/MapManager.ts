@@ -6,6 +6,8 @@ import { PhysicsWorld } from '../engine/Physics';
 import { makeSkyTexture } from '../textures/ProceduralTextures';
 import { createTacticalSoldier, type HitZone, type TacticalSoldier } from '../characters/ProceduralSoldier';
 import type { BotWaypoint, BuiltMap, GameModeId, MapId, MapMeta, SpawnPoint } from './MapBuilder';
+import { AssetLoader } from '../engine/AssetLoader';
+import { AQUA_META, DUEL_META, buildAqua, buildDuelDeck } from './FunMaps';
 import { SILK_META, DAM_META, LODGE_META, buildSilk, buildDam, buildLodge } from './CompMaps';
 import { DUSTLINE_META, buildDustline } from './Dustline';
 import { MIRAGE_YARD_META, buildMirageYard } from './MirageYard';
@@ -44,6 +46,12 @@ export const GAME_MODES: GameModeMeta[] = [
     name: 'Zombie Infection',
     badge: 'SURVIVAL',
     desc: 'Survive the clock · a bite turns humans into zombies',
+  },
+  {
+    id: 'duel',
+    name: 'Deagle Duel',
+    badge: '1v1 · 2v2',
+    desc: 'Deagle and knife only · quick rounds · first to 8',
   },
   {
     id: 'practice',
@@ -99,6 +107,8 @@ const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; g
   citadel: { hdri: 'winter', envIntensity: 1.0, grade: { tint: [0.98, 1.0, 1.02], contrast: 1.02, saturation: 1.0, vignette: 0.07, bloomScale: 0.65 } },
   valley: { hdri: 'field', envIntensity: 1.0, grade: { tint: [1.0, 1.01, 0.99], contrast: 1.02, saturation: 1.04, vignette: 0.07, bloomScale: 0.6 } },
   downtown: { hdri: 'day', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.03, saturation: 1.01, vignette: 0.08, bloomScale: 0.75 } },
+  aqua: { hdri: 'day', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.03, saturation: 1.05, vignette: 0.06, bloomScale: 0.6 } },
+  duel_deck: { hdri: 'sunset', envIntensity: 1.0, grade: { tint: [1.02, 0.99, 1.01], contrast: 1.04, saturation: 1.04, vignette: 0.1, bloomScale: 0.9 } },
   silk: { hdri: 'day', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.98], contrast: 1.03, saturation: 1.03, vignette: 0.08, bloomScale: 0.75 } },
   dam: { hdri: 'field', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.02], contrast: 1.03, saturation: 1.02, vignette: 0.08, bloomScale: 0.7 } },
   lodge: { hdri: 'winter', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.02, saturation: 1.03, vignette: 0.07, bloomScale: 0.65 } },
@@ -122,6 +132,8 @@ export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
     case 'oasis': return buildOasis(physics);
     case 'citadel': return buildCitadel(physics);
     case 'valley': return buildValley(physics);
+    case 'aqua': return buildAqua(physics);
+    case 'duel_deck': return buildDuelDeck(physics);
     case 'silk': return buildSilk(physics);
     case 'dam': return buildDam(physics);
     case 'lodge': return buildLodge(physics);
@@ -131,6 +143,8 @@ export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
 }
 
 export const MAP_METAS: MapMeta[] = [
+  AQUA_META,
+  DUEL_META,
   SILK_META,
   DAM_META,
   LODGE_META,
@@ -234,6 +248,16 @@ function zombify(s: TacticalSoldier) {
   }
 }
 
+/** Duel bots hold a Deagle instead of their rifle. */
+function givePistol(s: TacticalSoldier) {
+  const gltf = AssetLoader.getCached('deagle_fp'), hold = s.muzzle.parent;
+  if (!gltf || !hold) { void AssetLoader.ensure('deagle_fp').then(g => { if (g && s.muzzle.parent) givePistol(s); }); return; }
+  for (const o of hold.children) if (o !== s.muzzle) o.visible = false;
+  const gun = gltf.scene.clone();
+  gun.rotation.y = Math.PI;
+  hold.add(gun);
+}
+
 const BOT_NAMES = ['Aziz', 'Bobur', 'Sardor', 'Jasur', 'Timur', 'Dilshod', 'Rustam', 'Sanjar', 'Otabek', 'Ulug\'bek', 'Farrux', 'Botir'];
 
 function makeNameTag(name: string, team: 'ct' | 't') {
@@ -273,6 +297,8 @@ export class MapManager {
   /** A bot bullet hit the player. */
   onPlayerHit: ((dmg: number, from: THREE.Vector3, headshot: boolean, team: 'ct' | 't', shooter?: BotTarget) => void) | null = null;
   difficulty: Difficulty = 'normal';
+  /** Players per side in Deagle Duel. */
+  duelSize = 1;
   /** Team the bots treat as "the player's" (enemy bots shoot at the player). */
   playerTeam: 'ct' | 't' = 'ct';
   /** A zombie bit a human bot (it is now a zombie). */
@@ -298,6 +324,7 @@ export class MapManager {
 
     // Build selected map
     const built = buildMapById(mapId, this.physics);
+    if (modeId === 'duel') built.group.children.filter(o => o.name === 'site-decal').forEach(o => o.removeFromParent());
     dressAndBatchMap(built, this.physics);
 
     this.currentMap = built;
@@ -384,7 +411,10 @@ export class MapManager {
     let routes = modeId === 'practice'
       ? built.botRoutes.filter(r => r.team === 't').slice(0, 5)
       : built.botRoutes;
-    if (modeId !== 'practice' && modeId !== 'gungame' && this.playerTeam === 't') {
+    if (modeId === 'duel') {
+      const mine = built.botRoutes.filter(r => r.team === this.playerTeam), foes = built.botRoutes.filter(r => r.team !== this.playerTeam);
+      routes = [...mine.slice(0, this.duelSize - 1), ...foes.slice(0, this.duelSize)];
+    } else if (modeId !== 'practice' && modeId !== 'gungame' && this.playerTeam === 't') {
       const ts = built.botRoutes.filter(r => r.team === 't').slice(0, 4);
       const cts = built.botRoutes.filter(r => r.team === 'ct');
       routes = [...ts, ...cts, { ...cts[0], variant: cts[0].variant + 1 }];
@@ -399,6 +429,7 @@ export class MapManager {
       // Zombie mode: everyone starts human, on the player's side
       const team = modeId === 'zombie' ? 'ct' : route.team;
       const soldier = createTacticalSoldier(team, route.variant + (modeId === 'zombie' && route.team === 't' ? 3 : 0));
+      if (modeId === 'duel') givePistol(soldier);
       const group = soldier.root;
       group.position.set(start.x, groundY, start.z);
       group.rotation.y = yaw;
@@ -818,7 +849,8 @@ export class MapManager {
       t.fireCd -= dt;
       // Only shoots once the body actually faces the target
       if (visible && aimTarget && t.fireCd <= 0 && t.seeTimer >= D.react && !this.frozen && (t.facing ?? 0) < 0.3) {
-        if (!t.burstLeft) t.burstLeft = D.burst;
+        const duel = this.currentModeId === 'duel';
+        if (!t.burstLeft) t.burstLeft = duel ? 1 : D.burst;
         t.burstLeft--;
         t.fireCd = t.burstLeft > 0 ? 0.11 : D.cd[0] + Math.random() * (D.cd[1] - D.cd[0]);
         s.triggerShoot();
@@ -835,7 +867,7 @@ export class MapManager {
         this.onBotFire?.(this.tmpMuzzle.clone(), end, s.team);
         if (hit) {
           const hs = Math.random() < 0.12;
-          const dmg = Math.round(D.dmg * (hs ? 2.5 : 1) * (0.85 + Math.random() * 0.3));
+          const dmg = Math.round(D.dmg * (duel ? 2.2 : 1) * (hs ? 2.5 : 1) * (0.85 + Math.random() * 0.3));
           if (targetBot) {
             this.tmpDir.copy(targetBot.group.position).sub(t.group.position).normalize();
             if (this.damageTarget(targetBot, dmg, this.tmpDir.clone(), hs)) this.onKill?.(targetBot, s.team, t, hs);

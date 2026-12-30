@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { firCrown, leafCrown, palmCrown } from './Foliage';
 import { PhysicsWorld } from '../engine/Physics';
+import type { WeaponId } from '../weapons/WeaponDefs';
 import type { TextureKind } from '../textures/ProceduralTextures';
 import { MapBuilder, type BotRoute, type BuiltMap, type MapMeta, type PreviewRect, type SpawnPoint, type ZoneRect } from './MapBuilder';
 
@@ -18,6 +19,9 @@ export interface MapSpec {
   meta: Omit<MapMeta, 'previewRects' | 'previewSites' | 'previewSpawns'>;
   floor: { tex: TextureKind; tile?: number };
   perimeterTex: TextureKind; perimeterH: number;
+  /** Unseen barrier above a low parapet, up to this height. */
+  barrierH?: number;
+  pickups?: [WeaponId, number, number][];
   solids: Solid[];
   stairs?: Parameters<MapBuilder['stairs']>[];
   decals?: { text: string; x: number; y: number; z: number; rot: number; color: string }[];
@@ -61,6 +65,11 @@ export function build(spec: MapSpec, physics: PhysicsWorld): BuiltMap {
   b.wall(minX, maxZ, maxX, maxZ, H, 1.2, T);
   b.wall(minX, minZ, minX, maxZ, H, 1.2, T);
   b.wall(maxX, minZ, maxX, maxZ, H, 1.2, T);
+  if (spec.barrierH) {
+    const bh = spec.barrierH - H, y = H + bh / 2;
+    for (const [x, z, sx, sz] of [[cx, minZ, w, 1.2], [cx, maxZ, w, 1.2], [minX, cz, 1.2, d], [maxX, cz, 1.2, d]])
+      physics.addBox(new THREE.Vector3(x, y, z), new THREE.Vector3(sx, bh, sz), 'stone', 'ignore');
+  }
   for (const s of spec.solids) {
     const y0 = s.y ?? 0;
     if (s.kind === 'elevated') b.platform(s.x, y0 + s.h, s.z, s.w, s.d, s.tex, s.surface ?? 'concrete', y0 === 0);
@@ -81,6 +90,7 @@ export function build(spec: MapSpec, physics: PhysicsWorld): BuiltMap {
     navPaths: spec.navPaths?.map(pl => pl.map(([x, z]) => ({ x, z }))),
     zones: spec.zones,
     botRoutes: spec.routes,
+    pickups: spec.pickups,
     orbitCenter: new THREE.Vector3(cx, 1.5, cz),
     orbitRadius: spec.orbit.r,
     orbitHeight: spec.orbit.h,

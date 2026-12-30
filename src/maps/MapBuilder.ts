@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { PhysicsWorld, type Collider } from '../engine/Physics';
+import type { WeaponId } from '../weapons/WeaponDefs';
 import { texturedMaterial, type TextureKind, type SkyStyle } from '../textures/ProceduralTextures';
 
 export type MapId = 'dustline' | 'mirage_yard' | 'cargo_aim' | 'bazaar' | 'office' | 'arena' | 'frost' | 'harbor' | 'railyard'
-  | 'oasis' | 'citadel' | 'valley' | 'downtown' | 'silk' | 'dam' | 'lodge';
+  | 'oasis' | 'citadel' | 'valley' | 'downtown' | 'silk' | 'dam' | 'lodge' | 'aqua' | 'duel_deck';
 
 /** Per-map light and sky. Anything left out keeps the default sunny desert look. */
 export interface Atmosphere {
@@ -12,7 +13,7 @@ export interface Atmosphere {
   hemi?: { sky: number; ground: number; intensity: number };
   exposure?: number;
 }
-export type GameModeId = 'defusal' | 'tdm' | 'gungame' | 'zombie' | 'practice';
+export type GameModeId = 'defusal' | 'tdm' | 'gungame' | 'zombie' | 'practice' | 'duel';
 
 export interface SpawnPoint {
   x: number;
@@ -89,6 +90,8 @@ export interface BuiltMap {
   botRoutes: BotRoute[];
   /** Extra walkable polylines for bomb-mode navigation (stairs onto raised sites). */
   navPaths?: { x: number; z: number }[][];
+  /** Guns lying on the floor; a map with these has no shop. */
+  pickups?: [WeaponId, number, number][];
   orbitCenter: THREE.Vector3;
   orbitRadius: number;
   orbitHeight: number;
@@ -528,6 +531,7 @@ export class MapBuilder {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(x, y + 0.025, z);
+    mesh.name = 'site-decal';
     this.group.add(mesh);
     return mesh;
   }

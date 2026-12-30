@@ -85,7 +85,11 @@ export class BuyMenu {
   toggle() { if (this.open) this.hide(); else this.show(); }
 
   /** Called at spawn: buy time starts and the panel pops up. */
+  /** Maps with guns on the floor and duels have no shop. */
+  closed = false;
+
   startBuyTime() {
+    if (this.closed) { this.stop(); return; }
     this.eco.openBuyTime();
     // Start on the tab of the favourite primary so one tap buys it
     const fav = this.favorites()[0];

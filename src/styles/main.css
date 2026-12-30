@@ -1952,3 +1952,9 @@ html, body, #app {
 @media (max-height: 430px) {
   .ap-card-wrap { gap: 6px; }
 }
+
+.pick-btn { position: absolute; left: 50%; bottom: 27%; transform: translateX(-50%); z-index: 20; pointer-events: auto; touch-action: none; padding: 12px 20px; border-radius: 12px; border: 1.5px solid rgba(255,200,87,0.85); background: rgba(14,19,27,0.82); color: #ffd98a; font-weight: 900; font-size: 13px; line-height: 1; letter-spacing: 1.2px; cursor: pointer; }
+.pick-btn.hidden { display: none; }
+/* Rows keep their full height and the list scrolls, however many maps there are */
+.mm-map-grid { grid-auto-rows: max-content; }
+@media (max-height: 430px) { .mm-preview-wrap.has-thumb { height: 92px; } }

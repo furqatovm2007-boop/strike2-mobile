@@ -11,7 +11,7 @@ import { Settings } from '../engine/Settings';
  * - Clicking a map immediately swaps the live 3D background scene
  * - Compact landscape layout tailored for 844×390 phones with zero clipping/scrolling
  */
-const NEW_MAPS: MapId[] = ['silk', 'dam', 'lodge'];
+const NEW_MAPS: MapId[] = ['aqua', 'duel_deck', 'silk', 'dam', 'lodge'];
 
 export class MainMenu {
   readonly root: HTMLDivElement;
@@ -87,6 +87,12 @@ export class MainMenu {
                 ${[5, 10, 15, 20].map(m => `<button type="button" class="mm-time-btn" data-min="${m}">${m} MIN</button>`).join('')}
               </div>
             </div>
+            <div class="mm-duel-wrap">
+              <div class="mm-sec-title">DUEL SIZE</div>
+              <div class="mm-diff mm-time">
+                ${[1, 2].map(n => `<button type="button" class="mm-time-btn" data-duel="${n}">${n} v ${n}</button>`).join('')}
+              </div>
+            </div>
           </section>
 
           <section class="mm-col mm-col-maps">
@@ -141,7 +147,13 @@ export class MainMenu {
         AudioEngine.unlock();
         AudioEngine.playUiClick();
         this.selectedMode = (btn as HTMLElement).dataset.mode as GameModeId;
+        if (this.selectedMode === 'duel' && this.selectedMap !== 'duel_deck') {
+          this.selectedMap = 'duel_deck';
+          this.onPreviewMap?.('duel_deck');
+        }
         this.syncSelection();
+        // Small phones: the mode's own options sit below the fold
+        if (this.selectedMode === 'duel') this.root.querySelector('.mm-duel-wrap')!.scrollIntoView({ block: 'nearest' });
       });
     });
 
@@ -172,9 +184,9 @@ export class MainMenu {
     syncDiff();
 
     // Match length for Defusal / Team Deathmatch (saved)
-    const syncTime = () => this.root.querySelectorAll('.mm-time-btn').forEach(b =>
+    const syncTime = () => this.root.querySelectorAll('.mm-time-btn[data-min]').forEach(b =>
       b.classList.toggle('active', Number((b as HTMLElement).dataset.min) === (Settings.data.matchMinutes ?? 5)));
-    this.root.querySelectorAll('.mm-time-btn').forEach(btn => btn.addEventListener('click', () => {
+    this.root.querySelectorAll('.mm-time-btn[data-min]').forEach(btn => btn.addEventListener('click', () => {
       AudioEngine.unlock();
       AudioEngine.playUiClick();
       Settings.update({ matchMinutes: Number((btn as HTMLElement).dataset.min) });
@@ -182,6 +194,17 @@ export class MainMenu {
       this.syncSelection();
     }));
     syncTime();
+
+    const syncDuel = () => this.root.querySelectorAll('[data-duel]').forEach(b =>
+      b.classList.toggle('active', Number((b as HTMLElement).dataset.duel) === (Settings.data.duelSize ?? 1)));
+    this.root.querySelectorAll('[data-duel]').forEach(btn => btn.addEventListener('click', () => {
+      AudioEngine.unlock();
+      AudioEngine.playUiClick();
+      Settings.update({ duelSize: Number((btn as HTMLElement).dataset.duel) as 1 | 2 });
+      syncDuel();
+      this.syncSelection();
+    }));
+    syncDuel();
 
     // Deploy button
     this.root.querySelector('.mm-deploy-btn')!.addEventListener('click', () => {
@@ -204,7 +227,9 @@ export class MainMenu {
     const map = MAP_METAS.find(m => m.id === this.selectedMap)!;
     const timed = this.selectedMode === 'defusal' || this.selectedMode === 'tdm';
     this.root.querySelector<HTMLElement>('.mm-time-wrap')!.style.display = timed ? '' : 'none';
-    const extra = timed ? ` <span class="mm-sum-dot">·</span> <strong>${Settings.data.matchMinutes ?? 5} MIN</strong>` : '';
+    const duel = this.selectedMode === 'duel', n = Settings.data.duelSize ?? 1;
+    this.root.querySelector<HTMLElement>('.mm-duel-wrap')!.style.display = duel ? '' : 'none';
+    const extra = duel ? ` <span class="mm-sum-dot">·</span> <strong>${n} v ${n}</strong>` : timed ? ` <span class="mm-sum-dot">·</span> <strong>${Settings.data.matchMinutes ?? 5} MIN</strong>` : '';
     this.summaryEl.innerHTML = `<span class="mm-sum-lbl">READY:</span> <strong>${mode.name}</strong> <span class="mm-sum-dot">·</span> <strong>${map.name}</strong> <span class="mm-sum-dot">·</span> <strong>BOTS: ${(Settings.data.difficulty ?? 'normal').toUpperCase()}</strong>${extra}`;
   }
 

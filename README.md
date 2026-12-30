@@ -19,7 +19,9 @@ npm start        # serve dist/ with server.js
 - **Buy menu**: you spawn with a knife and your loadout pistol and $4000. For 15 s after every spawn the **BUY** button
   at the bottom of the screen (or **B**) opens and closes the shop. Kills pay $300. Bots really shoot: you can die and respawn.
 - **Slide:** press crouch while running (C / Ctrl on a keyboard); jumping out of it keeps the speed.
-- 16 maps: Silk Factory, Charvak Dam, Chimgan Lodge, Dustline, Mirage Yard, Cargo Aim, Samarkand Bazaar, Highrise Office, Pit Arena, Frost Outpost, Harbor Docks, Dusk Railyard,
+- **Deagle Duel** (offline, 1v1 or 2v2): Deagle and knife only, 45 s rounds, first to 8; when time runs out the side with more health wins.
+- **Guns on the floor** (Aqua Hall): no shop there; walk over a gun to take your first one, press the TAKE button (or **E**) to swap. Guns return after 12 s.
+- 18 maps: Aqua Hall (indoor water park), Duel Deck (rooftop), Silk Factory, Charvak Dam, Chimgan Lodge, Dustline, Mirage Yard, Cargo Aim, Samarkand Bazaar, Highrise Office, Pit Arena, Frost Outpost, Harbor Docks, Dusk Railyard,
   Oasis Town (desert houses), North Citadel (snowy base), Green Valley (farm and fields), Downtown (city street between tall buildings).
 - **Zombie Infection** (offline): everyone starts human; after 12 s two bots turn. A bite turns a human bot into a zombie,
   dead zombies come back at their spawn. Survive until the clock runs out (up to 5 min) to win.
