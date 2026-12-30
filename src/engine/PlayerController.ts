@@ -116,7 +116,18 @@ export class PlayerController {
 
     this.vel.y -= GRAVITY * dt;
     const prevVy = this.vel.y;
-    const res = this.physics.moveBody(this.pos, this.vel.clone().multiplyScalar(dt), RADIUS, this.height);
+    // Split long frames (lag spikes) into short moves so a thin wall can never be skipped over
+    const total = this.vel.clone().multiplyScalar(dt);
+    const steps = Math.max(1, Math.ceil(Math.hypot(total.x, total.z, total.y) / 0.15));
+    total.divideScalar(steps);
+    let res = { grounded: false, hitCeiling: false };
+    let grounded = false, ceil = false;
+    for (let i = 0; i < steps; i++) {
+      res = this.physics.moveBody(this.pos, total, RADIUS, this.height);
+      grounded ||= res.grounded; ceil ||= res.hitCeiling;
+      if (res.hitCeiling && total.y > 0) total.y = 0;
+    }
+    res.grounded = grounded; res.hitCeiling = ceil;
     const wasGrounded = this.grounded;
     this.grounded = res.grounded;
     if (res.grounded && this.vel.y < 0) this.vel.y = 0;

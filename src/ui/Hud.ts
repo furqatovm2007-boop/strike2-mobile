@@ -29,6 +29,7 @@ const WEAPON_SVGS: Partial<Record<WeaponId, string>> = {
 const CATEGORY_SVGS: Record<WeaponCategory, string> = {
   rifle: WEAPON_SVGS.m4a4!,
   sniper: WEAPON_SVGS.awp!,
+  lmg: `<svg viewBox="0 0 68 24" fill="currentColor"><path d="M2 9l12-1h6V6h28v2h18v3H48v2h-6v6h-9v-6h-4l-2 4h-4l1-4h-6l-4 3H2V9z"/></svg>`,
   smg: `<svg viewBox="0 0 48 22" fill="currentColor"><path d="M3 9h8V7h22v2h11v3H33v2h-4l1 7h-4l-1-7h-5l-2 4h-3l1-4h-5l-3 3H3V9z"/></svg>`,
   shotgun: `<svg viewBox="0 0 68 22" fill="currentColor"><path d="M2 12l12-2h4V8h44v3H38v2h-8l-6 1h-6l-2 2h-3l1-2-12 2z"/></svg>`,
   pistol: WEAPON_SVGS.usps!,

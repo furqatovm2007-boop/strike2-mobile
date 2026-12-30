@@ -78,8 +78,16 @@ export class PhysicsWorld {
     setBox();
     for (const c of this.colliders) {
       if (!this.overlaps(min, max, c)) continue;
-      if (delta.y <= 0) { pos.y = c.max.y; result.grounded = true; }
-      else { pos.y = c.min.y - height; result.hitCeiling = true; }
+      const depthUp = c.max.y - pos.y;
+      if (delta.y <= 0 && depthUp <= -delta.y + stepHeight + 0.02) { pos.y = c.max.y; result.grounded = true; }
+      else if (delta.y > 0 && pos.y + height - c.min.y <= delta.y + 0.02) { pos.y = c.min.y - height; result.hitCeiling = true; }
+      else {
+        // Stuck inside a wall (never lift a body onto its top): push out sideways the short way
+        const ox1 = max.x - c.min.x, ox2 = c.max.x - min.x, oz1 = max.z - c.min.z, oz2 = c.max.z - min.z;
+        const m = Math.min(ox1, ox2, oz1, oz2);
+        if (m === ox1) pos.x -= ox1 + 1e-4; else if (m === ox2) pos.x += ox2 + 1e-4;
+        else if (m === oz1) pos.z -= oz1 + 1e-4; else pos.z += oz2 + 1e-4;
+      }
       setBox();
     }
     if (pos.y <= 0) { pos.y = 0; result.grounded = true; }

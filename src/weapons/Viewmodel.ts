@@ -111,7 +111,7 @@ export class ViewmodelController {
    */
   requestModel(id: WeaponId) {
     const key = WEAPON_FP_MODEL_KEY[id];
-    if (AssetLoader.isSettled(key)) return;
+    if (!key || AssetLoader.isSettled(key)) return; // drawn-in-code weapons have no model file
     AssetLoader.ensure(key).then(gltf => {
       if (!gltf || !this.rigs.has(id)) return;
       this.rigs.delete(id);
@@ -609,6 +609,7 @@ function kickFor(def: WeaponDef): [number, number] {
     case 'shotgun': return [0.12, 0.3];
     case 'sniper': return [0.11, 0.22];
     case 'smg': return [0.038, 0.075];
+    case 'lmg': return [0.06, 0.09];
     case 'pistol': return [0.05, 0.2];
     default: return [0.052, 0.105];
   }

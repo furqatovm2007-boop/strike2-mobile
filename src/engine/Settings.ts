@@ -42,6 +42,8 @@ export interface GameSettings {
   difficulty: 'easy' | 'normal' | 'hard';
   /** Offline match length in minutes (bomb defusal and team deathmatch). */
   matchMinutes: number;
+  /** Chosen agent (character) index per side. */
+  agents: { ct: number; t: number };
   viewmodelPreset: 'classic' | 'desktop' | 'compact';
   showFps: boolean;
 
@@ -90,6 +92,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   loadout: { primary: 'ak47', secondary: 'deagle' },
   difficulty: 'normal',
   matchMinutes: 5,
+  agents: { ct: 0, t: 0 },
   viewmodelPreset: 'classic',
   showFps: true,
 

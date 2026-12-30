@@ -94,6 +94,7 @@ export interface BotTarget {
   /** Seconds left standing still to fight a target the bot can see. */
   engageT?: number;
   engageRun?: number;
+  stuckT?: number;
   engageCool?: number;
   relYawRaw?: number;
   /** Seconds the bot stays alert after being hit (sees all around). */
@@ -204,6 +205,28 @@ export class MapManager {
     return { ...spawn };
   }
 
+  private stepPos = new THREE.Vector3();
+  private stepDelta = new THREE.Vector3();
+  /**
+   * Moves a bot with the same wall collision as the player (slides along walls, climbs steps).
+   * Returns true when it has made almost no progress for a second (stuck).
+   */
+  private botStep(t: BotTarget, vx: number, vz: number, dt: number): boolean {
+    const p = t.group.position;
+    const before = this.stepPos.copy(p);
+    const bx = before.x, bz = before.z;
+    const d = this.stepDelta.set(vx * dt, -6 * dt, vz * dt);
+    const pos = p.clone();
+    const n = Math.max(1, Math.ceil(Math.hypot(d.x, d.z) / 0.2));
+    d.divideScalar(n);
+    for (let i = 0; i < n; i++) this.physics.moveBody(pos, d, 0.28, 1.7, 0.5);
+    p.copy(pos);
+    const moved = Math.hypot(p.x - bx, p.z - bz), want = Math.hypot(vx, vz) * dt;
+    t.stuckT = moved < want * 0.3 ? (t.stuckT ?? 0) + dt : Math.max(0, (t.stuckT ?? 0) - dt * 2);
+    if (t.stuckT > 1) { t.stuckT = 0; return true; }
+    return false;
+  }
+
   private applyAtmosphere(a: MapMeta['atmo']) {
     const e = this.engine;
     e.scene.background = makeSkyTexture(a?.sky);
@@ -241,7 +264,8 @@ export class MapManager {
 
     for (const route of routes) {
       const start = route.waypoints[0];
-      const groundY = this.physics.getGroundY(start.x, start.z, 10);
+      // Stand on the floor at the route start (never on a roof above it)
+      const groundY = this.physics.getGroundY(start.x, start.z, 2.6);
       const yaw = route.spawnYaw ?? (route.team === 't' ? Math.PI : 0);
 
       const soldier = createTacticalSoldier(route.team, route.variant);
@@ -307,6 +331,28 @@ export class MapManager {
   onKill: ((victim: BotTarget, killerTeam: 'ct' | 't' | null, killer?: BotTarget, headshot?: boolean) => void) | null = null;
 
   /** Puts every bot back at its spawn, alive, for a new round. */
+  /** Moves any bot standing on the player's spawn spot a few steps aside, so nobody blocks your view. */
+  makeRoom(pos: THREE.Vector3) {
+    for (const t of this.targets) {
+      if (t.remoteId) continue;
+      const p = t.group.position;
+      if (Math.hypot(p.x - pos.x, p.z - pos.z) > 1.8 || Math.abs(p.y - pos.y) > 1.5) continue;
+      found: for (const r of [2.4, 3.2, 4.2]) {
+        for (let k = 0; k < 12; k++) {
+          const a = (k / 12) * Math.PI * 2 + 0.3;
+          const x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r;
+          const y = this.physics.getGroundY(x, z, pos.y + 0.6);
+          if (Math.abs(y - pos.y) > 0.6) continue;
+          if (this.physics.colliders.some(c => x + 0.4 > c.min.x && x - 0.4 < c.max.x && z + 0.4 > c.min.z && z - 0.4 < c.max.z && y + 0.3 < c.max.y && y + 1.8 > c.min.y)) continue;
+          if (this.targets.some(o => o !== t && Math.hypot(o.group.position.x - x, o.group.position.z - z) < 1.2)) continue;
+          p.set(x, y, z);
+          t.spawnPos.set(x, y, z);
+          break found;
+        }
+      }
+    }
+  }
+
   resetBots() {
     for (const t of this.targets) {
       if (t.remoteId) continue;
@@ -463,10 +509,10 @@ export class MapManager {
         } else {
           const spd = 3.1;
           const vx = (dx / dist) * spd, vz = (dz / dist) * spd;
-          t.group.position.x += vx * dt;
-          t.group.position.z += vz * dt;
-          const targetY = this.physics.getGroundY(t.group.position.x, t.group.position.z, t.group.position.y + 0.78);
-          t.group.position.y = THREE.MathUtils.lerp(t.group.position.y, targetY, Math.min(1, dt * 14));
+          if (this.botStep(t, vx, vz, dt)) {
+            // Blocked for a while: let the round logic plan a new way from here
+            t.path = null; t.atGoal = true;
+          }
           s.velocity.set(vx, 0, vz);
           t.group.rotation.y += this.shortestAngleDiff(t.group.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 6);
         }
@@ -486,10 +532,10 @@ export class MapManager {
           const spd = Math.max(1.9, wp.speed);
           const vx = (dx / dist) * spd;
           const vz = (dz / dist) * spd;
-          t.group.position.x += vx * dt;
-          t.group.position.z += vz * dt;
-          const targetY = this.physics.getGroundY(t.group.position.x, t.group.position.z, t.group.position.y + 0.78);
-          t.group.position.y = THREE.MathUtils.lerp(t.group.position.y, targetY, Math.min(1, dt * 14));
+          if (this.botStep(t, vx, vz, dt)) {
+            // Stuck on a corner: give up on this waypoint and head for the next one
+            t.wpIndex = (t.wpIndex + 1) % t.waypoints.length;
+          }
           s.velocity.set(vx, 0, vz);
           const moveYaw = Math.atan2(dx, dz);
           t.group.rotation.y += this.shortestAngleDiff(t.group.rotation.y, moveYaw) * Math.min(1, dt * 6);

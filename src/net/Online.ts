@@ -14,7 +14,7 @@ import type { MapId } from '../maps/MapBuilder';
  */
 
 export type Team = 'ct' | 't';
-export interface Member { id: string; name: string; team: Team }
+export interface Member { id: string; name: string; team: Team; /** Chosen agent per side */ ag?: { ct: number; t: number } }
 export interface Friend { code: string; name: string }
 export interface PartyState {
   host: string; members: Member[]; map: MapId; killLimit: number; inMatch: boolean; seed: number;
@@ -123,6 +123,9 @@ export class Online {
     return url.toString();
   }
 
+  /** My agents (characters), sent when joining so others see them. */
+  agents: { ct: number; t: number } = { ct: 0, t: 0 };
+
   setName(name: string) {
     this.saved.name = name.trim().slice(0, 16) || this.saved.name;
     this.persist();
@@ -228,7 +231,7 @@ export class Online {
   }
 
   private handleIncoming(conn: DataConnection) {
-    const meta = (conn.metadata ?? {}) as { kind?: string; name?: string; party?: string };
+    const meta = (conn.metadata ?? {}) as { kind?: string; name?: string; party?: string; ag?: unknown };
     const from = conn.peer.startsWith(PREFIX) ? conn.peer.slice(PREFIX.length) : conn.peer;
     if (meta.kind === 'ping') {
       conn.on('open', () => {
@@ -266,7 +269,7 @@ export class Online {
       if (!party.members.some(m => m.id === from)) {
         const ct = party.members.filter(m => m.team === 'ct').length;
         const t = party.members.length - ct;
-        party.members.push({ id: from, name: String(meta.name ?? from).slice(0, 16), team: ct <= t ? 'ct' : 't' });
+        party.members.push({ id: from, name: String(meta.name ?? from).slice(0, 16), team: ct <= t ? 'ct' : 't', ag: cleanAgents(meta.ag) });
       }
       this.addFriend(from, String(meta.name ?? ''));
       this.broadcastLobby();
@@ -286,7 +289,7 @@ export class Online {
 
   createParty(map: MapId = this.party?.map ?? 'dustline') {
     this.leaveParty(true);
-    this.party = { host: this.code, members: [{ id: this.code, name: this.name, team: 'ct' }], map, killLimit: 30, inMatch: false, seed: 0, mode: this.party?.mode ?? 'tdm', minutes: this.party?.minutes ?? 10 };
+    this.party = { host: this.code, members: [{ id: this.code, name: this.name, team: 'ct', ag: this.agents }], map, killLimit: 30, inMatch: false, seed: 0, mode: this.party?.mode ?? 'tdm', minutes: this.party?.minutes ?? 10 };
     this.onChange?.();
   }
 
@@ -296,7 +299,7 @@ export class Online {
     if (code === this.code) { this.createParty(); return null; }
     try { await this.connect(); } catch (e) { return (e as Error).message; }
     this.leaveParty(true);
-    const conn = await this.dial(code, { kind: 'join', name: this.name }, 8000);
+    const conn = await this.dial(code, { kind: 'join', name: this.name, ag: this.agents }, 8000);
     if (!conn) return 'Player not found or offline. Ask them to open the game and check the code.';
     return new Promise(resolve => {
       let answered = false;
@@ -476,3 +479,11 @@ export class Online {
 }
 
 export const online = new Online();
+
+/** Accepts only small whole numbers for the agent indices a guest sends. */
+function cleanAgents(v: unknown): { ct: number; t: number } | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const n = (x: unknown) => (typeof x === 'number' && Number.isInteger(x) && x >= 0 && x < 50 ? x : 0);
+  return { ct: n(o.ct), t: n(o.t) };
+}

@@ -20,7 +20,7 @@ import { MainMenu } from './ui/MainMenu';
 import { PauseMenu } from './ui/PauseMenu';
 import { SettingsMenu } from './ui/SettingsMenu';
 import { LoadoutMenu, type Loadout } from './ui/LoadoutMenu';
-import './characters/BlockySoldier';
+import { AGENTS } from './characters/BlockySoldier';
 import { createTacticalSoldier } from './characters/ProceduralSoldier';
 import { online } from './net/Online';
 import { OnlineGame } from './net/OnlineGame';
@@ -56,8 +56,8 @@ const eco = new Economy();
 const KIT: WeaponId[] = ['knife', 'zeus', 'frag', 'flash', 'smoke'];
 const GG_ORDER: WeaponId[] = [
   'mac10', 'mp9', 'bizon', 'ump45', 'mp5sd', 'nova', 'mag7', 'xm1014', 'galil', 'famas',
-  'ak47', 'm4a4', 'm4a1s', 'sg553', 'aug', 'ssg08', 'awp', 'g3sg1',
-  'deagle', 'fiveseven', 'tec9', 'p250', 'cz75', 'glock', 'knife',
+  'mp7', 'p90', 'negev', 'm249', 'ak47', 'm4a4', 'm4a1s', 'sg553', 'aug', 'ssg08', 'awp', 'g3sg1', 'scar20',
+  'deagle', 'r8', 'fiveseven', 'tec9', 'p250', 'cz75', 'glock', 'knife',
 ];
 
 function currentLoadout(): Loadout {
@@ -86,7 +86,7 @@ buyMenu.onBought = id => {
   const cat = weaponCategory(id);
   applyEconomy(cat === 'grenade' || id === 'zeus' ? viewmodel.activeId : id);
 };
-buyMenu.onOpen = () => { if (document.pointerLockElement) document.exitPointerLock(); };
+buyMenu.onOpen = () => desktop.release();
 
 /** Offline player health (online matches keep their own in OnlineGame). */
 const life = { hp: 100, dead: false, respawnAt: 0 };
@@ -125,7 +125,7 @@ const match = new Match({
   respawnPlayer: keepGear => {
     const pts = spawnPoints();
     const sp = pts[(match.round + Math.floor(Math.random() * pts.length)) % pts.length];
-    player.spawn(sp.x, sp.y, sp.z, sp.yaw);
+    player.spawn(sp.x, sp.y, sp.z, sp.yaw); mapMgr.makeRoom(player.pos);
     if (onlineGame.active) onlineGame.markAlive(player.pos);
     life.hp = 100;
     life.dead = false;
@@ -165,7 +165,7 @@ let matchOver = false;
 let lastStart: { mode: GameModeId; map: MapId } = { mode: 'defusal', map: 'dustline' };
 function showMatchEnd(winner: 'ct' | 't' | null, score: { ct: number; t: number }) {
   matchOver = true;
-  if (document.pointerLockElement) document.exitPointerLock();
+  desktop.release();
   clearHeldInputs();
   touch.setVisible(false);
   buyMenu.stop();
@@ -219,9 +219,9 @@ function enterMenuMode() {
   match.stop();
   matchOver = false;
   matchEnd.classList.add('hidden');
-  if (document.pointerLockElement) document.exitPointerLock();
+  desktop.release();
   clearHeldInputs();
-  desktop.enabled = false;
+  desktop.setEnabled(false);
   buyMenu.stop();
   life.dead = false;
   lifeDeath.classList.add('hidden');
@@ -231,7 +231,7 @@ function enterMenuMode() {
   touch.setVisible(false);
   engine.viewScene.visible = false;
   menu.hide();
-  home.render(online.name, showcaseTeam === 'ct' ? 'COUNTER-TERRORIST' : 'TERRORIST');
+  renderHome();
   if (!home.splashActive) home.show();
   if (onlineGame.active) {
     // Leaving an online match also leaves the party (others see you go)
@@ -243,7 +243,18 @@ function enterMenuMode() {
 // ---------- Home hub: soldier showcase ----------
 let showcaseTeam: 'ct' | 't' = 'ct';
 let showcase: TacticalSoldier | null = null;
-let showcaseVariant = Math.floor(Math.random() * 90);
+/** Soldier variant for my chosen agent on a side (>= 1000 means a fixed agent). */
+function myAgentVariant(team: 'ct' | 't') {
+  const a = Settings.data.agents ?? { ct: 0, t: 0 };
+  return 1000 + ((team === 'ct' ? a.ct : a.t) % AGENTS[team].length);
+}
+online.agents = { ...(Settings.data.agents ?? { ct: 0, t: 0 }) };
+function renderHome() {
+  const list = AGENTS[showcaseTeam];
+  const idx = (Settings.data.agents?.[showcaseTeam] ?? 0) % list.length;
+  home.render(online.name, showcaseTeam === 'ct' ? 'COUNTER-TERRORIST' : 'TERRORIST',
+    { name: list[idx].name, role: list[idx].role, index: idx, count: list.length, team: showcaseTeam });
+}
 // A small studio stage far outside every map: platform, glowing ring, backdrop and lights
 const STAGE = new THREE.Vector3(600, 0, 600);
 const stage = new THREE.Group();
@@ -273,7 +284,7 @@ const stage = new THREE.Group();
 }
 function placeShowcase() {
   if (showcase) stage.remove(showcase.root);
-  showcase = createTacticalSoldier(showcaseTeam, showcaseVariant);
+  showcase = createTacticalSoldier(showcaseTeam, myAgentVariant(showcaseTeam));
   showcase.root.position.set(0, 0.18, 0);
   showcase.root.rotation.y = 0.35;
   stage.add(showcase.root);
@@ -298,9 +309,17 @@ home.onOnline = () => { home.hide(); onlineMenu.open(() => home.show()); };
 home.onSettings = () => { home.hide(); settingsMenu.open(() => home.show()); };
 home.onSwapTeam = () => {
   showcaseTeam = showcaseTeam === 'ct' ? 't' : 'ct';
-  showcaseVariant = Math.floor(Math.random() * 90);
   placeShowcase();
-  home.render(online.name, showcaseTeam === 'ct' ? 'COUNTER-TERRORIST' : 'TERRORIST');
+  renderHome();
+};
+home.onAgent = dir => {
+  const n = AGENTS[showcaseTeam].length;
+  const a = { ...(Settings.data.agents ?? { ct: 0, t: 0 }) };
+  a[showcaseTeam] = (((a[showcaseTeam] ?? 0) + dir) % n + n) % n;
+  Settings.update({ agents: a });
+  online.agents = a;
+  placeShowcase();
+  renderHome();
 };
 home.onLoadout = () => {
   home.hide();
@@ -308,7 +327,7 @@ home.onLoadout = () => {
     Settings.update({ loadout: l });
     applyLoadout();
     syncWeaponUi();
-    home.render(online.name, showcaseTeam === 'ct' ? 'COUNTER-TERRORIST' : 'TERRORIST');
+    renderHome();
     home.show();
   });
 };
@@ -322,9 +341,9 @@ function openOnlineMenu() {
 function openPause() {
   if (inMenu || paused) return;
   paused = true;
-  if (document.pointerLockElement) document.exitPointerLock();
+  desktop.release();
   clearHeldInputs();
-  desktop.enabled = false;
+  desktop.setEnabled(false);
   touch.setVisible(false);
   const modeMeta = GAME_MODES.find(m => m.id === activeMode);
   pauseMenu.setMatchInfo(mapMgr.currentMap?.meta.name ?? 'MAP', modeMeta?.name.toUpperCase() ?? activeMode.toUpperCase());
@@ -337,7 +356,7 @@ function resumeMatch() {
   pauseMenu.hide();
   settingsMenu.hide();
   touch.setVisible(touchToggleState);
-  desktop.enabled = true;
+  desktop.setEnabled(true);
 }
 
 function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
@@ -351,7 +370,7 @@ function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
   match.stop();
   const spawn = mapMgr.loadMap(mapId, modeId, bots);
   effects.clear();
-  player.spawn(spawn.x, spawn.y, spawn.z, spawn.yaw);
+  player.spawn(spawn.x, spawn.y, spawn.z, spawn.yaw); mapMgr.makeRoom(player.pos);
   hud.resetScore();
 
   mapMgr.difficulty = Settings.data.difficulty ?? 'normal';
@@ -370,13 +389,14 @@ function startMatch(modeId: GameModeId, mapId: MapId, bots = true) {
 
   inMenu = false;
   paused = false;
+  home.hide();
   menu.hide();
   pauseMenu.hide();
   settingsMenu.hide();
   onlineMenu.hide();
   hud.setVisible(true);
   touch.setVisible(touchToggleState);
-  desktop.enabled = true;
+  desktop.setEnabled(true);
   engine.viewScene.visible = true;
   hud.showToast(`${mapMgr.currentMap?.meta.name ?? mapId.toUpperCase()} · ${modeId.toUpperCase()}`);
   AudioEngine.playRadio('round_start');
@@ -400,7 +420,7 @@ function offlineDie(headshot: boolean, killerTeam: 'ct' | 't' = 't') {
 function offlineRespawn() {
   const pts = spawnPoints();
   const s = pts[Math.floor(Math.random() * pts.length)];
-  player.spawn(s.x, s.y, s.z, s.yaw);
+  player.spawn(s.x, s.y, s.z, s.yaw); mapMgr.makeRoom(player.pos);
   life.hp = 100;
   life.dead = false;
   lifeDeath.classList.add('hidden');
@@ -539,7 +559,7 @@ menu.thumbs = id => mapThumb(engine.renderer, engine.envMap, id);
 menu.onPreviewMap = mapId => {
   effects.clear();
   const spawn = mapMgr.loadMap(mapId, activeMode);
-  player.spawn(spawn.x, spawn.y, spawn.z, spawn.yaw);
+  player.spawn(spawn.x, spawn.y, spawn.z, spawn.yaw); mapMgr.makeRoom(player.pos);
   orbitAngle = 0.55;
 };
 menu.onStartMatch = (modeId, mapId) => startMatch(modeId, mapId);
@@ -596,6 +616,13 @@ pauseMenu.onMainLobby = () => enterMenuMode();
 // Settings menu Customize Touch Layout button
 settingsMenu.onCustomizeTouch = () => {
   touch.enterLayoutEditor(() => settingsMenu.show());
+};
+
+// Keyboard + mouse: Esc (mouse freed by the player) opens the pause menu; a real mouse hides the touch buttons
+desktop.onUserUnlock = () => { if (!inMenu && !paused && !matchOver && !buyMenu.isOpen) openPause(); };
+desktop.canCapture = () => !inMenu && !paused && !matchOver && !buyMenu.isOpen && matchEnd.classList.contains('hidden');
+desktop.onMouseDetected = () => {
+  if (touchToggleState === null) { touchToggleState = false; if (!inMenu) touch.setVisible(false); }
 };
 
 // HUD callbacks
@@ -878,6 +905,7 @@ engine.onUpdate((dt, time) => {
   }
 
   desktop.poll();
+  desktop.syncHint();
 
   if (input.reloadPressed) viewmodel.startReload();
   if (input.inspectPressed) viewmodel.startInspect();

@@ -113,7 +113,7 @@ export function buildDustline(physics: PhysicsWorld): BuiltMap {
   // --- ELEVATED CATWALK (Short A, y = 2.0m) ---
   b.platform(10.8, 2.0, -7, 6.8, 22, 'tiles', 'concrete', true);
   // Stairs up to Catwalk from Mid South (+Z)
-  b.stairs(10.8, 4.0, '+z', 5.2, 6.8, 0, 2.0, 'tiles', 'concrete', true);
+  b.stairs(10.8, 10.8, '-z', 5.2, 6.8, 0, 2.0, 'tiles', 'concrete', true);
   // Parapet low wall overlooking Mid
   b.block(7.7, 2.48, -7, 0.45, 0.96, 18.5, 'sandstone', 'stone', 'cover');
   b.wallDecal('SHORT A →', 10.8, 2.6, 10.5, 0, 2.8, 0.85, '#ef4444');
@@ -125,9 +125,9 @@ export function buildDustline(physics: PhysicsWorld): BuiltMap {
   // --- BOMBSITE A (Elevated NE Platform, y = 2.0m) ---
   b.platform(24.0, 2.0, -23.5, 18.0, 17.0, 'tiles', 'concrete', true);
   // A-Ramp from Long A
-  b.stairs(24.5, -15.0, '+z', 6.2, 6.8, 0, 2.0, 'concrete', 'concrete', true);
+  b.stairs(24.5, -8.2, '-z', 6.2, 6.8, 0, 2.0, 'concrete', 'concrete', true);
   // CT-Ramp from CT Spawn (West side of A)
-  b.stairs(15.0, -26.5, '-x', 5.2, 6.6, 0, 2.0, 'concrete', 'concrete', true);
+  b.stairs(8.4, -26.5, '+x', 5.2, 6.6, 0, 2.0, 'concrete', 'concrete', true);
   // Site cover crates & gooseneck corner wall
   b.crateStack(25.5, 2.0, -22.5);
   b.crate(20.5, 2.0, -18.5, 1.05);
@@ -154,7 +154,7 @@ export function buildDustline(physics: PhysicsWorld): BuiltMap {
 
   // --- BOMBSITE B (NW courtyard + raised back platform + sniper window) ---
   b.platform(-25.0, 1.2, -31.5, 16.0, 11.0, 'concrete', 'concrete', true);
-  b.stairs(-22.5, -26.0, '+z', 4.8, 4.2, 0, 1.2, 'concrete', 'concrete', true);
+  b.stairs(-22.5, -21.8, '-z', 4.8, 4.2, 0, 1.2, 'concrete', 'concrete', true);
   // Window wall facing CT Spawn
   b.windowWall(-14.5, -27.5, 'z', 14.0, 3.6, 1.1, 2.2, 5.4, 1.2, 'brick', 'stone', 0);
   // Cover crates + double stack + site spray

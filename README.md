@@ -9,16 +9,20 @@ npm run build    # type-check + production build to dist/
 npm start        # serve dist/ with server.js
 ```
 
-- 32 weapons (rifles, SMGs, shotguns, snipers, pistols, Zeus, knife, 3 grenades). Pick a primary and a pistol under **🔫 LOADOUT** in the lobby or pause menu.
+- 38 weapons (rifles, SMGs, shotguns, machine guns, snipers, pistols, Zeus, knife, 3 grenades). Pick a primary and a pistol under **🔫 LOADOUT** in the lobby or pause menu.
 - Start screen → home hub (soldier on show, PLAY / FRIENDS-ONLINE / LOADOUT) → mode, map and **bot difficulty** (Easy / Normal / Hard).
 - **Bomb Defusal 5v5** (offline vs bots): rounds with no respawn; Terrorists plant the bomb at A or B (hold PLANT / E for 3.2 s),
   Counter-Terrorists defuse it (hold DEFUSE / E for 5 s, bomb timer 40 s). Win by eliminating the other side, by the bomb, or by the
   clock. Round money ($3250 win / $1400 loss), first to 8 rounds or most rounds when the match time (5/10/15/20 min) runs out.
   Dead players spectate teammates. Play CT or T with SWITCH SIDE on the home screen.
 - **Team Deathmatch**: team kill score until the match time runs out, then a results screen.
-- **Buy menu**: you spawn with a knife and your loadout pistol and $4000; the buy menu opens for 15 s after every spawn
-  (cart button or **B** reopens it while time remains). Kills pay $300. Bots really shoot: you can die and respawn.
-- 6 maps: Dustline, Mirage Yard, Cargo Aim, Samarkand Bazaar, Highrise Office, Pit Arena.
+- **Buy menu**: you spawn with a knife and your loadout pistol and $4000. For 15 s after every spawn the **BUY** button
+  at the bottom of the screen (or **B**) opens and closes the shop. Kills pay $300. Bots really shoot: you can die and respawn.
+- 9 maps: Dustline, Mirage Yard, Cargo Aim, Samarkand Bazaar, Highrise Office, Pit Arena, Frost Outpost, Harbor Docks, Dusk Railyard.
+- 12 agents (6 CT, 6 T), picked with the arrows under the soldier on the home screen; friends see your agent online.
+- **Keyboard + mouse**: click to capture the mouse, WASD / arrows move, mouse aims, left click fires, right click scopes,
+  Shift walks, Ctrl (hold) or C (toggle) crouches, Space jumps, R reloads, F inspects, E plants / defuses,
+  1-3 weapons, 4 / 5 / G grenades, Q or wheel switch, B buy, Tab scoreboard (online), Esc pause.
 - **👥 FRIENDS / ONLINE**: every player gets a 6-letter friend code. Create a party, invite friends (or send the
   invite link / Telegram link), split into CT and T (up to 5 v 5) and play team deathmatch together.
   Connections are browser-to-browser (WebRTC via [PeerJS](https://peerjs.com)); the party leader's browser hosts the

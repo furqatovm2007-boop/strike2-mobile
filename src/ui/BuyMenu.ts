@@ -17,8 +17,8 @@ const GEAR: (WeaponId | 'armor')[] = ['armor', 'frag', 'flash', 'smoke', 'zeus']
 const ARMOR_SVG = '<svg viewBox="0 0 64 24" fill="currentColor"><path d="M32 2l10 4v7c0 5-4 8.5-10 10-6-1.5-10-5-10-10V6z" opacity="0.9"/></svg>';
 
 /**
- * Buy panel. Opens by itself at every spawn and closes when the 15 s buy time runs out;
- * the cart button reopens it while time remains.
+ * Buy panel. At every spawn a BUY button appears at the bottom of the screen for the 15 s buy
+ * time; tapping it (or B) opens and closes the panel. The panel never opens by itself.
  */
 export class BuyMenu {
   readonly root: HTMLDivElement;
@@ -89,8 +89,8 @@ export class BuyMenu {
     this.eco.openBuyTime();
     // Start on the tab of the favourite primary so one tap buys it
     const fav = this.favorites()[0];
-    if (fav) { const c = weaponCategory(fav); this.tab = (c === 'melee' || c === 'grenade') ? 'rifle' : c as Tab; }
-    this.show();
+    if (fav) { const c = weaponCategory(fav); this.tab = (c === 'melee' || c === 'grenade') ? 'rifle' : c === 'lmg' ? 'shotgun' : c as Tab; }
+    this.hide();
   }
 
   /** Ends buy time immediately (match over, leaving to menu). */
@@ -110,7 +110,7 @@ export class BuyMenu {
     const sec = Math.ceil(this.eco.buyTime);
     if (sec !== this.lastSec) {
       this.lastSec = sec;
-      this.button.innerHTML = `${ICONS.buy}<span>${sec}</span>`;
+      this.button.innerHTML = `${ICONS.buy}<span class="bob-l">BUY</span><span class="bob-t">${sec}s</span>`;
       if (this.open) {
         const t = this.root.querySelector('.bm-time b');
         const bar = this.root.querySelector('.bm-bar i') as HTMLElement | null;
@@ -119,6 +119,7 @@ export class BuyMenu {
       }
     }
     if (!visible && this.open) this.hide();
+    this.button.classList.toggle('active', this.open);
   }
 
   private item(id: WeaponId | 'armor') {
@@ -138,7 +139,7 @@ export class BuyMenu {
   render() {
     const list: (WeaponId | 'armor')[] = this.tab === 'gear'
       ? GEAR
-      : WEAPON_LIST.filter(w => w !== 'zeus' && weaponCategory(w) === this.tab).sort((a, b) => WEAPONS[a].price - WEAPONS[b].price);
+      : WEAPON_LIST.filter(w => w !== 'zeus' && (weaponCategory(w) === this.tab || (this.tab === 'shotgun' && weaponCategory(w) === 'lmg'))).sort((a, b) => WEAPONS[a].price - WEAPONS[b].price);
     const sec = Math.ceil(this.eco.buyTime);
     this.root.innerHTML = `
       <div class="bm-card">

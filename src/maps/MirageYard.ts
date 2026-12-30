@@ -84,7 +84,7 @@ export function buildMirageYard(physics: PhysicsWorld): BuiltMap {
   b.windowWall(0, -16.2, 'x', 13.0, 4.6, 1.0, 2.1, 4.4, 1.2, 'plaster', 'stone', 1.8);
   b.roof(0, 6.0, -19.5, 13.4, 7.4, 0.65, 'brick');
   // Stairs up from CT side
-  b.stairs(0, -23.0, '-z', 4.8, 5.2, 0, 1.8, 'concrete', 'concrete', true);
+  b.stairs(0, -28.2, '+z', 4.8, 5.2, 0, 1.8, 'concrete', 'concrete', true);
   b.wallDecal('NEST', 0, 5.2, -15.5, 0, 2.6, 0.85, '#38bdf8');
 
   // Connector stairway linking Mid -> Bombsite A
@@ -95,7 +95,7 @@ export function buildMirageYard(physics: PhysicsWorld): BuiltMap {
   b.platform(26.0, 2.2, 1.0, 12.6, 22.0, 'tiles', 'concrete', true);
   b.roof(26.0, 5.8, 1.0, 13.0, 22.4, 0.7, 'plaster');
   // Stairs up from T side into Palace
-  b.stairs(26.0, 12.0, '+z', 5.2, 6.6, 0, 2.2, 'tiles', 'concrete', true);
+  b.stairs(26.0, 18.6, '-z', 5.2, 6.6, 0, 2.2, 'tiles', 'concrete', true);
   // Palace inner wall overlooking A-site with balcony doorway + arch
   b.doorway(19.7, -5.5, 'z', 11.0, 4.4, 4.0, 3.0, 1.1, 'brick', 'stone', 2.2, false);
   b.block(26.0, 2.75, -9.8, 5.5, 1.1, 0.6, 'brick', 'stone', 'cover');
@@ -119,7 +119,7 @@ export function buildMirageYard(physics: PhysicsWorld): BuiltMap {
   b.block(16.0, 0.65, -22.5, 1.8, 1.3, 1.8, 'brick', 'stone', 'cover');
   // Raised CT-side A ledge (stairs up to y = 1.6m)
   b.platform(28.5, 1.6, -31.5, 8.0, 7.6, 'concrete', 'concrete', true);
-  b.stairs(24.5, -31.5, '-x', 4.4, 4.8, 0, 1.6, 'concrete', 'concrete', true);
+  b.stairs(19.7, -31.5, '+x', 4.4, 4.8, 0, 1.6, 'concrete', 'concrete', true);
   b.siteDecal('A', 19.5, 0, -19.8, 4.2);
   b.wallDecal('SITE A', 22.0, 4.6, -35.2, 0, 3.6, 1.15, '#ef4444');
 
@@ -127,7 +127,7 @@ export function buildMirageYard(physics: PhysicsWorld): BuiltMap {
   b.platform(-26.0, 2.2, 1.0, 12.6, 22.0, 'concrete', 'concrete', true);
   b.roof(-26.0, 5.8, 1.0, 13.0, 22.4, 0.7, 'plaster');
   // Stairs up from T side into Apartments
-  b.stairs(-26.0, 12.0, '+z', 5.2, 6.6, 0, 2.2, 'concrete', 'concrete', true);
+  b.stairs(-26.0, 18.6, '-z', 5.2, 6.6, 0, 2.2, 'concrete', 'concrete', true);
   // Open Balcony wall facing Bombsite B with window & stairs down
   b.windowWall(-26.0, -9.8, 'x', 12.6, 5.2, 0.95, 2.2, 3.8, 1.0, 'brick', 'stone', 2.2);
   b.doorway(-19.7, -5.5, 'z', 11.0, 4.0, 3.8, 2.9, 1.1, 'brick', 'stone', 2.2, false);

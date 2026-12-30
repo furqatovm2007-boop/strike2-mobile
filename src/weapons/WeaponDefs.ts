@@ -3,9 +3,10 @@ export type WeaponId =
   | 'awp' | 'ssg08' | 'g3sg1'
   | 'mp9' | 'mac10' | 'ump45' | 'mp5sd' | 'bizon'
   | 'nova' | 'xm1014' | 'mag7' | 'sawedoff'
+  | 'm249' | 'negev' | 'mp7' | 'p90' | 'scar20' | 'r8'
   | 'deagle' | 'usps' | 'glock' | 'p2000' | 'p250' | 'fiveseven' | 'cz75' | 'tec9'
   | 'knife' | 'zeus' | 'frag' | 'flash' | 'smoke';
-export type WeaponCategory = 'rifle' | 'sniper' | 'smg' | 'shotgun' | 'pistol' | 'melee' | 'grenade';
+export type WeaponCategory = 'rifle' | 'sniper' | 'smg' | 'shotgun' | 'lmg' | 'pistol' | 'melee' | 'grenade';
 export type WeaponSlot = 1 | 2 | 3 | 4;
 
 export interface WeaponDef {
@@ -234,7 +235,31 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 30, pellets: 8, armorPen: 0.75, rpm: 71, auto: false, magSize: 7, reserveMax: 32, reloadTime: 3.6,
     moveSpeed: 0.92, baseSpread: 0.055, moveSpread: 0.02, falloff: 6, headshotMult: 2,
     viewOffset: [0.15, -0.08, -0.38], gripOffset: [0, -0.06, 0.015] }),
+  // ---- Machine guns (HEAVY tab) ----
+  m249: gun({ id: 'm249', name: 'M249', shortName: 'M249', slot: 1, category: 'lmg', price: 5200,
+    damage: 32, armorPen: 0.8, rpm: 750, auto: true, magSize: 100, reserveMax: 200, reloadTime: 5.7,
+    moveSpeed: 0.78, baseSpread: 0.0075, moveSpread: 0.07, killReward: 300,
+    recoilPattern: [[0, 0.7], [0.1, 0.9], [-0.15, 1.0], [0.25, 0.9], [0.1, 0.7], [-0.25, 0.6], [0.2, 0.55], [-0.1, 0.5]] }),
+  negev: gun({ id: 'negev', name: 'Negev', shortName: 'NEGEV', slot: 1, category: 'lmg', price: 1700,
+    damage: 35, armorPen: 0.71, rpm: 800, auto: true, magSize: 150, reserveMax: 300, reloadTime: 5.7,
+    moveSpeed: 0.75, baseSpread: 0.011, moveSpread: 0.08, killReward: 300,
+    recoilPattern: [[0, 1.0], [0.2, 1.1], [-0.25, 0.9], [0.3, 0.6], [-0.15, 0.35], [0.1, 0.25], [-0.1, 0.2], [0.05, 0.2]] }),
+  // ---- New SMGs / sniper ----
+  mp7: gun({ id: 'mp7', name: 'MP7', shortName: 'MP7', slot: 1, category: 'smg', price: 1500,
+    damage: 29, armorPen: 0.63, rpm: 750, auto: true, magSize: 30, reserveMax: 120, reloadTime: 3.1,
+    moveSpeed: 0.95, baseSpread: 0.0055, moveSpread: 0.028, falloff: 18,
+    scopeZoom: 1.35, scopeStyle: 'reddot', noscopeSpread: 0.0062 }),
+  p90: gun({ id: 'p90', name: 'P90', shortName: 'P90', slot: 1, category: 'smg', price: 2350,
+    damage: 26, armorPen: 0.69, rpm: 857, auto: true, magSize: 50, reserveMax: 100, reloadTime: 3.3,
+    moveSpeed: 0.92, baseSpread: 0.0065, moveSpread: 0.03, falloff: 18, killReward: 300,
+    scopeZoom: 1.35, scopeStyle: 'reddot', noscopeSpread: 0.0072 }),
+  scar20: gun({ id: 'scar20', name: 'SCAR-20', shortName: 'SCAR-20', slot: 1, category: 'sniper', price: 5000,
+    damage: 80, armorPen: 0.83, rpm: 240, auto: true, magSize: 20, reserveMax: 90, reloadTime: 3.1,
+    moveSpeed: 0.8, baseSpread: 0.0012, noscopeSpread: 0.016, moveSpread: 0.04, scopeZoom: 2.2, recoilPattern: [[0, 1.5], [0.2, 1.7], [-0.2, 1.8]] }),
   // ---- Pistols ----
+  r8: gun({ id: 'r8', name: 'R8 Revolver', shortName: 'R8', slot: 2, category: 'pistol', price: 600,
+    damage: 86, armorPen: 0.93, rpm: 120, auto: false, magSize: 8, reserveMax: 8, reloadTime: 2.3,
+    moveSpeed: 0.92, baseSpread: 0.0035, moveSpread: 0.04, recoilPattern: [[0, 2.4], [0.2, 2.6]] }),
   glock: gun({ id: 'glock', name: 'Glock-18', shortName: 'GLOCK', slot: 2, category: 'pistol', price: 200,
     damage: 30, armorPen: 0.47, rpm: 400, auto: false, magSize: 20, reserveMax: 120, reloadTime: 2.2,
     moveSpeed: 1.0, baseSpread: 0.0055, moveSpread: 0.03 }),

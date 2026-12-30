@@ -170,7 +170,7 @@ export class Match {
     this.remoteAct = null;
     this.waitingAck = false;
     if (mode === 'defusal' && mm.currentMap) {
-      this.nav = new NavGraph(mm['physics'], mm.currentMap.botRoutes, mm.currentMap.navPaths);
+      this.nav = new NavGraph(mm['physics'], mm.currentMap.botRoutes, mm.currentMap.navPaths, mm.currentMap.meta.bounds);
       if (this.authority) this.newRound(true);
       else {
         // Followers wait for the leader's first round state
@@ -587,16 +587,21 @@ export class Match {
     this.repathT -= dt;
     if (this.bomb === 'carried' && this.carrier && this.carrier !== 'player' && !this.carrier.remoteId) {
       const c = this.carrier;
-      if (!c.path && this.botSite && this.nav) {
-        const goal = new THREE.Vector3(this.botSite.x + (Math.random() - 0.5) * 2, this.botSite.y, this.botSite.z + (Math.random() - 0.5) * 2);
-        mm.setPath(c, this.nav.path(c.group.position, goal));
-      }
-      if (c.atGoal) {
-        if (this.siteAt(c.group.position)) {
-          this.plantProgress += dt;
-          c.soldier.velocity.set(0, 0, 0);
-          if (this.plantProgress >= PLANT_TIME) this.plant(this.groundPoint(c.group.position), c);
-        } else mm.setPath(c, null); // ended short of the site: find a new way next frame
+      // Once inside the bombsite (and a little way in), stop and plant right there
+      const site = this.siteAt(c.group.position);
+      const inSite = !!site && Math.hypot(c.group.position.x - site.x, c.group.position.z - site.z) < site.radius - 0.8;
+      if (inSite || (site && c.atGoal)) {
+        if (c.path) mm.setPath(c, [c.group.position.clone()]);
+        c.atGoal = true;
+        this.plantProgress += dt;
+        c.soldier.velocity.set(0, 0, 0);
+        if (this.plantProgress >= PLANT_TIME) this.plant(this.groundPoint(c.group.position), c);
+      } else {
+        if (c.atGoal) mm.setPath(c, null); // ended short of the site: find a new way
+        if (!c.path && this.botSite && this.nav) {
+          const goal = new THREE.Vector3(this.botSite.x + (Math.random() - 0.5) * 2, this.botSite.y, this.botSite.z + (Math.random() - 0.5) * 2);
+          mm.setPath(c, this.nav.path(c.group.position, goal));
+        }
       }
     } else if (this.bomb === 'dropped' && this.repathT <= 0 && this.nav) {
       this.repathT = 1;

@@ -1617,11 +1617,17 @@ html, body, #app {
 .bm-price { font-size: 11px; font-weight: 900; color: #86efac; }
 .bm-item.poor .bm-price { color: #f87171; }
 .buy-open-btn {
-  position: absolute; z-index: 29; top: 52px; left: max(130px, calc(env(safe-area-inset-left) + 124px));
-  display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 8px; cursor: pointer; pointer-events: auto;
-  border: 1px solid rgba(74, 222, 128, 0.7); background: rgba(6, 40, 20, 0.75); color: #86efac; font-weight: 900; font-size: 13px;
+  position: absolute; z-index: 29; left: 50%; transform: translateX(-50%); bottom: max(10px, env(safe-area-inset-bottom));
+  display: flex; align-items: center; gap: 6px; padding: 7px 16px 7px 12px; border-radius: 22px; cursor: pointer; pointer-events: auto;
+  border: 1.5px solid rgba(74, 222, 128, 0.85); background: linear-gradient(180deg, rgba(10, 70, 34, 0.88), rgba(4, 34, 16, 0.88));
+  color: #bbf7d0; font-weight: 900; font-size: 14px; letter-spacing: .06em; box-shadow: 0 0 14px rgba(74, 222, 128, 0.35);
+  animation: bobPulse 1.6s ease-in-out infinite;
 }
-.buy-open-btn .ticon { width: 20px; height: 20px; }
+.buy-open-btn .ticon { width: 22px; height: 22px; }
+.buy-open-btn .bob-t { font-size: 12px; color: #86efac; padding-left: 6px; border-left: 1px solid rgba(134, 239, 172, 0.4); }
+.buy-open-btn.active { animation: none; background: rgba(74, 222, 128, 0.9); color: #052e16; }
+.buy-open-btn.active .bob-t { color: #052e16; border-color: rgba(5, 46, 22, 0.4); }
+@keyframes bobPulse { 50% { box-shadow: 0 0 22px rgba(74, 222, 128, 0.7); } }
 @media (max-height: 430px) {
   .bm-card { padding: 7px 9px; max-height: 88vh; }
   .bm-grid { max-height: calc(88vh - 56px); grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); }
@@ -1808,3 +1814,41 @@ html, body, #app {
 .kann.small .kann-t { font-size: clamp(14px, 2.6vw, 20px); color: #ff8a7a; text-shadow: 0 0 10px rgba(255,60,40,.6); }
 .kann.anim { animation: kann 1.7s ease-out forwards; }
 @keyframes kann { 0% { opacity: 0; transform: translateX(-50%) scale(1.6); } 12% { opacity: 1; transform: translateX(-50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) translateY(-8px); } }
+
+/* Keyboard + mouse: "click to play" strip while the mouse is free in a match */
+.mouse-hint {
+  position: fixed; left: 50%; top: 58%; transform: translateX(-50%);
+  z-index: 40; pointer-events: none;
+  padding: 9px 16px; border-radius: 10px;
+  background: rgba(6, 10, 16, 0.72); border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #dfe7ef; font: 600 12px/1.2 'Rajdhani', system-ui, sans-serif; letter-spacing: 0.08em;
+  white-space: nowrap; backdrop-filter: blur(4px);
+}
+.mouse-hint b { color: #ffd166; font-size: 14px; }
+.mouse-hint kbd {
+  display: inline-block; min-width: 18px; padding: 1px 5px; margin: 0 2px;
+  border-radius: 4px; background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.22);
+  font: 700 11px/1.3 system-ui, sans-serif; color: #fff; text-align: center;
+}
+.mouse-hint.hidden { display: none; }
+
+/* Agent (character) picker under the showcase soldier */
+.home-agent {
+  position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px;
+  background: rgba(10, 15, 24, 0.82); border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45); min-width: 230px; justify-content: space-between;
+}
+.home-agent.ct { border-bottom: 3px solid #3b82f6; }
+.home-agent.t { border-bottom: 3px solid #f59e0b; }
+.ha-arrow {
+  width: 38px; height: 38px; border-radius: 8px; cursor: pointer; font-size: 26px; line-height: 1; font-weight: 900;
+  border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(30, 41, 59, 0.9); color: #f8fafc;
+}
+.ha-arrow:hover { background: rgba(51, 65, 85, 0.95); }
+.ha-info { display: flex; flex-direction: column; align-items: center; text-align: center; line-height: 1.1; }
+.ha-info small { font-size: 9px; letter-spacing: 0.18em; color: #94a3b8; font-weight: 800; }
+.ha-info b { font-size: 17px; letter-spacing: 0.12em; color: #f8fafc; font-weight: 900; }
+.ha-info em { font-style: normal; font-size: 10px; letter-spacing: 0.08em; color: #cbd5e1; }
+.home-agent.ct .ha-info b { color: #93c5fd; }
+.home-agent.t .ha-info b { color: #fcd34d; }

@@ -11,6 +11,7 @@ const PRIMARY_TABS: { cat: WeaponCategory; label: string }[] = [
   { cat: 'rifle', label: 'RIFLES' },
   { cat: 'smg', label: 'SMGs' },
   { cat: 'shotgun', label: 'SHOTGUNS' },
+  { cat: 'lmg', label: 'MACHINE GUNS' },
   { cat: 'sniper', label: 'SNIPERS' },
 ];
 

@@ -521,6 +521,9 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
     return { root, muzzle, ejectPort, flashMesh, anim, gripR, handL, adsSight };
   }
 
+  const extra = buildExtraGun(id);
+  if (extra) return extra;
+
   const pid = proceduralBase(id);
   const root = new THREE.Group();
   const muzzle = new THREE.Object3D();
@@ -724,4 +727,196 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
   root.add(muzzle, ejectPort, flashMesh);
 
   return { root, muzzle, ejectPort, magMesh, slideMesh, boltMesh, knifePivot, flashMesh };
+}
+
+
+/**
+ * Drawn-in-code guns that have no model file: machine guns, MP7, P90, SCAR-20 and the R8 revolver.
+ * Each has its own silhouette (box feed, bullpup body, scope, revolver cylinder) built from the shared PBR materials.
+ */
+function buildExtraGun(id: WeaponId): WeaponRig | null {
+  if (!['m249', 'negev', 'mp7', 'p90', 'scar20', 'r8'].includes(id)) return null;
+  const root = new THREE.Group();
+  const muzzle = new THREE.Object3D();
+  const ejectPort = new THREE.Object3D();
+  const flashMesh = makeMuzzleFlash();
+  let magMesh: THREE.Object3D | undefined;
+  let slideMesh: THREE.Object3D | undefined;
+  let boltMesh: THREE.Object3D | undefined;
+  // Aim point: the eye lines up just over this (rear sight / optic); rigs without it aim from the default pose
+  const adsSight = new THREE.Object3D();
+  const rails = (z0: number, n: number, y: number, w = 0.036) => {
+    for (let i = 0; i < n; i++) root.add(box(w, 0.005, 0.011, matSteelDark, 0, y, z0 - i * 0.024));
+  };
+
+  if (id === 'm249') {
+    root.add(
+      box(0.058, 0.074, 0.30, matSteelDark, 0, 0.012, 0.0),          // receiver
+      box(0.060, 0.020, 0.20, matSteelBrushed, 0, 0.058, -0.01),     // feed tray cover
+      box(0.050, 0.050, 0.16, matPolymer, 0, 0.004, -0.22),          // handguard
+      box(0.054, 0.016, 0.14, matSteelDark, 0, 0.040, -0.24),        // heat shield
+      cyl(0.013, 0.013, 0.34, matSteelDark, 0, 0.018, -0.44),        // barrel
+      cyl(0.019, 0.016, 0.05, matSteelBrushed, 0, 0.018, -0.62),     // flash hider
+      box(0.010, 0.050, 0.012, matSteelDark, 0, 0.056, -0.58),       // front sight post
+      box(0.010, 0.030, 0.016, matSteelBrushed, -0.036, 0.04, -0.30), // barrel carry handle (left side, clear of the sights)
+      box(0.010, 0.010, 0.09, matSteelBrushed, -0.044, 0.056, -0.30),
+      box(0.012, 0.018, 0.012, matSteelDark, 0, 0.078, 0.10),        // rear sight
+      box(0.042, 0.064, 0.21, matPolymer, 0, -0.004, 0.24),          // stock
+      box(0.046, 0.080, 0.016, matSteelDark, 0, -0.004, 0.35),       // butt plate
+      box(0.006, 0.022, 0.046, matSteelDark, 0, -0.036, 0.03),       // trigger guard
+      box(0.030, 0.088, 0.044, matPolymer, 0, -0.068, 0.085),        // pistol grip
+    );
+    const bipodL = box(0.006, 0.006, 0.16, matSteelBrushed, -0.016, -0.012, -0.47);
+    const bipodR = box(0.006, 0.006, 0.16, matSteelBrushed, 0.016, -0.012, -0.47);
+    root.add(bipodL, bipodR);
+    rails(0.06, 6, 0.070);
+    const ammoBox = new THREE.Group();
+    ammoBox.add(
+      box(0.064, 0.090, 0.104, matOlivePolymer, -0.012, -0.082, -0.05),
+      box(0.066, 0.010, 0.106, matSteelDark, -0.012, -0.036, -0.05),
+      box(0.020, 0.030, 0.050, matGoldAccent, -0.052, 0.012, -0.05),   // belt links into the feed
+    );
+    root.add(ammoBox);
+    magMesh = ammoBox;
+    muzzle.position.set(0, 0.018, -0.65);
+    adsSight.position.set(0, 0.088, 0.10);
+    ejectPort.position.set(0.034, 0.002, -0.02);
+    root.add(buildRifleArms([-0.012, -0.022, -0.22], [0.005, -0.06, 0.085]));
+  } else if (id === 'negev') {
+    root.add(
+      box(0.054, 0.070, 0.27, matSteelDark, 0, 0.012, 0.0),
+      box(0.056, 0.022, 0.18, matSteelBrushed, 0, 0.056, 0.0),
+      cyl(0.024, 0.024, 0.20, matSteelDark, 0, 0.016, -0.23),          // perforated barrel jacket
+      cyl(0.012, 0.012, 0.22, matSteelBrushed, 0, 0.016, -0.42),
+      cyl(0.018, 0.018, 0.05, matSteelDark, 0, 0.016, -0.55),
+      box(0.010, 0.040, 0.020, matSteelDark, -0.034, 0.040, -0.10),    // side carry handle
+      box(0.010, 0.010, 0.12, matSteelDark, -0.040, 0.060, -0.05),
+      box(0.012, 0.018, 0.012, matSteelDark, 0, 0.076, 0.08),          // rear sight
+      box(0.010, 0.040, 0.012, matSteelDark, 0, 0.060, -0.52),          // front sight post
+      box(0.020, 0.090, 0.026, matPolymer, 0, -0.058, -0.20),          // vertical foregrip
+      box(0.014, 0.014, 0.20, matSteelBrushed, 0, 0.020, 0.21),        // skeleton stock tube
+      box(0.014, 0.014, 0.18, matSteelBrushed, 0, -0.030, 0.22),
+      box(0.040, 0.090, 0.020, matPolymer, 0, -0.004, 0.32),
+      box(0.006, 0.022, 0.046, matSteelDark, 0, -0.036, 0.03),
+      box(0.030, 0.088, 0.044, matPolymer, 0, -0.068, 0.085),
+    );
+    for (let i = 0; i < 6; i++) root.add(box(0.050, 0.006, 0.006, matSteelBrushed, 0, 0.040, -0.15 - i * 0.03));
+    const drum = new THREE.Group();
+    drum.add(
+      box(0.058, 0.080, 0.12, matSteelDark, -0.004, -0.076, -0.04),
+      box(0.060, 0.012, 0.12, matOlivePolymer, -0.004, -0.112, -0.04),
+    );
+    root.add(drum);
+    magMesh = drum;
+    muzzle.position.set(0, 0.016, -0.58);
+    adsSight.position.set(0, 0.086, 0.08);
+    ejectPort.position.set(0.032, 0.004, -0.02);
+    root.add(buildRifleArms([-0.01, -0.09, -0.20], [0.005, -0.06, 0.085]));
+  } else if (id === 'mp7') {
+    root.add(
+      box(0.040, 0.058, 0.20, matPolymer, 0, 0.012, -0.02),
+      box(0.034, 0.010, 0.16, matSteelDark, 0, 0.046, -0.03),
+      cyl(0.011, 0.011, 0.10, matSteelDark, 0, 0.020, -0.17),
+      cyl(0.016, 0.014, 0.034, matSteelBrushed, 0, 0.020, -0.23),
+      box(0.020, 0.070, 0.026, matPolymer, 0, -0.040, -0.10),          // folding foregrip
+      box(0.030, 0.030, 0.050, matSteelDark, 0, 0.068, 0.0),           // small red-dot
+      box(0.022, 0.018, 0.006, matLensGlass, 0, 0.070, -0.026),
+      box(0.010, 0.010, 0.16, matSteelBrushed, -0.014, 0.010, 0.15),   // telescopic stock rods
+      box(0.010, 0.010, 0.16, matSteelBrushed, 0.014, 0.010, 0.15),
+      box(0.040, 0.060, 0.018, matPolymer, 0, 0.006, 0.23),
+      box(0.006, 0.020, 0.040, matPolymer, 0, -0.030, 0.035),
+    );
+    rails(0.03, 5, 0.052, 0.03);
+    const grip = new THREE.Group();
+    grip.add(
+      box(0.030, 0.10, 0.042, matPolymer, 0, -0.064, 0.07),
+      box(0.026, 0.050, 0.036, matSteelDark, 0, -0.130, 0.076),        // mag poking out of the grip
+    );
+    grip.rotation.x = 0.12;
+    root.add(grip);
+    magMesh = grip;
+    muzzle.position.set(0, 0.020, -0.25);
+    ejectPort.position.set(0.024, 0.02, -0.01);
+    root.add(buildRifleArms([-0.006, -0.068, -0.10], [0.004, -0.056, 0.072]));
+  } else if (id === 'p90') {
+    const body = box(0.052, 0.086, 0.40, matPolymer, 0, -0.008, 0.02);
+    root.add(
+      body,
+      box(0.046, 0.030, 0.10, matPolymer, 0, -0.050, -0.14),            // front hand stop
+      cyl(0.011, 0.011, 0.07, matSteelDark, 0, 0.010, -0.22),
+      cyl(0.015, 0.013, 0.03, matSteelBrushed, 0, 0.010, -0.26),
+      box(0.034, 0.040, 0.09, matSteelDark, 0, 0.074, -0.02),           // integrated sight
+      box(0.026, 0.024, 0.006, matLensGlass, 0, 0.078, -0.068),
+      box(0.040, 0.010, 0.10, matPolymer, 0, -0.096, 0.16),             // thumbhole bottom
+      box(0.006, 0.020, 0.040, matSteelDark, 0, -0.060, 0.03),
+    );
+    const mag = box(0.040, 0.022, 0.30, matLensGlass, 0, 0.046, 0.04); // translucent top magazine
+    root.add(mag);
+    magMesh = mag;
+    muzzle.position.set(0, 0.010, -0.28);
+    ejectPort.position.set(0, -0.06, 0.10);
+    root.add(buildRifleArms([-0.004, -0.05, -0.15], [0.004, -0.064, 0.07]));
+  } else if (id === 'scar20') {
+    const bolt = box(0.014, 0.016, 0.06, matChrome, 0.028, 0.03, -0.01);
+    boltMesh = bolt;
+    root.add(
+      box(0.050, 0.068, 0.28, matOlivePolymer, 0, 0.010, 0.0),
+      box(0.040, 0.012, 0.38, matSteelDark, 0, 0.050, -0.08),
+      box(0.050, 0.050, 0.20, matOlivePolymer, 0, 0.010, -0.23),
+      cyl(0.014, 0.014, 0.34, matSteelDark, 0, 0.018, -0.48),
+      cyl(0.020, 0.018, 0.05, matSteelBrushed, 0, 0.018, -0.66),
+      box(0.044, 0.070, 0.22, matOlivePolymer, 0, -0.004, 0.25),
+      box(0.040, 0.030, 0.08, matPolymer, 0, 0.040, 0.24),               // cheek rest
+      box(0.006, 0.022, 0.046, matSteelDark, 0, -0.034, 0.03),
+      box(0.028, 0.088, 0.044, matPolymer, 0, -0.066, 0.085),
+      bolt,
+      // scope
+      cyl(0.020, 0.020, 0.20, matSteelDark, 0, 0.092, -0.02),
+      cyl(0.026, 0.020, 0.05, matSteelDark, 0, 0.092, -0.14),
+      cyl(0.024, 0.020, 0.04, matSteelDark, 0, 0.092, 0.10),
+      cyl(0.022, 0.022, 0.004, matLensGlass, 0, 0.092, -0.166),
+      box(0.020, 0.030, 0.020, matSteelBrushed, 0, 0.066, -0.06),
+      box(0.020, 0.030, 0.020, matSteelBrushed, 0, 0.066, 0.04),
+    );
+    const mag = box(0.032, 0.096, 0.060, matSteelDark, 0, -0.07, -0.06);
+    mag.rotation.x = 0.06;
+    root.add(mag);
+    magMesh = mag;
+    muzzle.position.set(0, 0.018, -0.69);
+    ejectPort.position.set(0.034, 0.03, -0.01);
+    root.add(buildRifleArms([-0.01, -0.016, -0.23], [0.005, -0.058, 0.09]));
+  } else {
+    // R8 revolver
+    const hammer = box(0.010, 0.022, 0.016, matSteelDark, 0, 0.050, 0.035);
+    slideMesh = hammer;
+    const cylinder = new THREE.Group();
+    cylinder.position.set(0, 0.026, -0.012);
+    cylinder.add(cyl(0.026, 0.026, 0.048, matSteelBrushed, 0, 0, 0));
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      cylinder.add(cyl(0.004, 0.004, 0.05, matSteelDark, Math.cos(a) * 0.017, Math.sin(a) * 0.017, 0));
+    }
+    root.add(
+      box(0.030, 0.050, 0.11, matSteelDark, 0, 0.022, -0.005),           // frame
+      cyl(0.010, 0.010, 0.16, matSteelBrushed, 0, 0.034, -0.13),         // barrel
+      box(0.020, 0.016, 0.16, matSteelDark, 0, 0.046, -0.13),            // barrel rib
+      box(0.006, 0.014, 0.010, matSteelDark, 0, 0.060, -0.20),
+      box(0.006, 0.020, 0.040, matSteelDark, 0, -0.014, 0.01),
+      hammer, cylinder,
+    );
+    const grip = box(0.030, 0.096, 0.046, matWalnut, 0, -0.044, 0.05);
+    grip.rotation.x = 0.32;
+    root.add(grip);
+    magMesh = cylinder;
+    muzzle.position.set(0, 0.034, -0.215);
+    adsSight.position.set(0, 0.062, 0.03);
+    ejectPort.position.set(0, 0, 0);
+    root.add(buildPistolArms([0, -0.05, 0.05]));
+  }
+
+  flashMesh.position.copy(muzzle.position);
+  root.add(muzzle, ejectPort, flashMesh);
+  const hasSight = id === 'm249' || id === 'negev' || id === 'r8';
+  if (hasSight) root.add(adsSight);
+  return { root, muzzle, ejectPort, magMesh, slideMesh, boltMesh, flashMesh, adsSight: hasSight ? adsSight : undefined };
 }

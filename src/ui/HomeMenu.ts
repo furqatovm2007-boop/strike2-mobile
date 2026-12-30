@@ -31,6 +31,8 @@ export class HomeMenu {
   onLoadout: (() => void) | null = null;
   onSettings: (() => void) | null = null;
   onSwapTeam: (() => void) | null = null;
+  /** Previous / next agent (character) on the current side. */
+  onAgent: ((dir: 1 | -1) => void) | null = null;
 
   constructor(parent: HTMLElement) {
     this.splash = document.createElement('div');
@@ -75,6 +77,8 @@ export class HomeMenu {
       else if (a === 'loadout') this.onLoadout?.();
       else if (a === 'settings') this.onSettings?.();
       else if (a === 'swap') this.onSwapTeam?.();
+      else if (a === 'agent-prev') this.onAgent?.(-1);
+      else if (a === 'agent-next') this.onAgent?.(1);
     });
   }
 
@@ -101,7 +105,7 @@ export class HomeMenu {
     this.tap.classList.remove('hidden');
   }
 
-  render(name = 'Player', teamLabel = 'COUNTER-TERRORIST') {
+  render(name = 'Player', teamLabel = 'COUNTER-TERRORIST', agent?: { name: string; role: string; index: number; count: number; team: 'ct' | 't' }) {
     const l = Settings.data.loadout;
     this.root.innerHTML = `
       <header class="home-top">
@@ -113,10 +117,15 @@ export class HomeMenu {
         <button type="button" class="home-icon-btn" data-act="settings" aria-label="Settings">${I.settings}</button>
       </header>
       <nav class="home-tiles">
-        <button type="button" class="home-tile home-play" data-act="play">${I.play}<span><b>PLAY</b><small>Bots · 6 maps · 4 modes</small></span></button>
+        <button type="button" class="home-tile home-play" data-act="play">${I.play}<span><b>PLAY</b><small>Bots · 9 maps · 4 modes</small></span></button>
         <button type="button" class="home-tile home-online" data-act="online">${I.online}<span><b>FRIENDS / ONLINE</b><small>Party up to 5 v 5</small></span></button>
         <button type="button" class="home-tile" data-act="loadout">${I.loadout}<span><b>LOADOUT</b><small>${l ? `${l.primary.toUpperCase()} + ${l.secondary.toUpperCase()}` : 'Pick your guns'}</small></span></button>
       </nav>
+      ${agent ? `<div class="home-agent ${agent.team}">
+        <button type="button" class="ha-arrow" data-act="agent-prev" aria-label="Previous agent">‹</button>
+        <div class="ha-info"><small>AGENT ${agent.index + 1}/${agent.count}</small><b>${agent.name}</b><em>${agent.role}</em></div>
+        <button type="button" class="ha-arrow" data-act="agent-next" aria-label="Next agent">›</button>
+      </div>` : ''}
       <button type="button" class="home-swap" data-act="swap">${I.swap}<span>SWITCH SIDE</span></button>`;
   }
 
