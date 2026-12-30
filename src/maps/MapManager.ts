@@ -55,51 +55,51 @@ export const GAME_MODES: GameModeMeta[] = [
 /** Per-map HDRI IBL + filmic color-grade profiles. */
 const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; grade: ColorGradePreset }> = {
   dustline: {
-    hdri: 'goegap',
+    hdri: 'day',
     envIntensity: 1.0,
     grade: { tint: [1.02, 1.0, 0.98], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.75 },
   },
   mirage_yard: {
-    hdri: 'goegap',
+    hdri: 'day',
     envIntensity: 1.0,
     grade: { tint: [1.02, 1.0, 0.98], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.75 },
   },
   cargo_aim: {
-    hdri: 'cannon',
+    hdri: 'day',
     envIntensity: 1.0,
     grade: { tint: [0.98, 1.0, 1.02], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.8 },
   },
   bazaar: {
-    hdri: 'goegap',
+    hdri: 'day',
     envIntensity: 1.0,
     grade: { tint: [1.02, 1.0, 0.97], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.8 },
   },
   office: {
-    hdri: 'ferndale_studio_01',
+    hdri: 'day',
     envIntensity: 1.0,
     grade: { tint: [0.99, 1.0, 1.01], contrast: 1.01, saturation: 1.0, vignette: 0.07, bloomScale: 0.7 },
   },
   arena: {
-    hdri: 'cannon',
+    hdri: 'day',
     envIntensity: 1.0,
     grade: { tint: [0.99, 1.0, 1.02], contrast: 1.02, saturation: 1.02, vignette: 0.08, bloomScale: 0.8 },
   },
   frost: {
-    hdri: 'snowy_field',
+    hdri: 'winter',
     envIntensity: 1.0,
     grade: { tint: [0.97, 1.0, 1.03], contrast: 1.02, saturation: 1.01, vignette: 0.07, bloomScale: 0.65 },
   },
   harbor: {
-    hdri: 'kloppenheim_06',
+    hdri: 'sunset',
     envIntensity: 1.0,
     grade: { tint: [1.0, 1.0, 1.0], contrast: 1.02, saturation: 1.03, vignette: 0.08, bloomScale: 0.8 },
   },
-  oasis: { hdri: 'goegap', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.98], contrast: 1.02, saturation: 1.03, vignette: 0.08, bloomScale: 0.7 } },
-  citadel: { hdri: 'snowy_field', envIntensity: 1.0, grade: { tint: [0.98, 1.0, 1.02], contrast: 1.02, saturation: 1.0, vignette: 0.07, bloomScale: 0.65 } },
-  valley: { hdri: 'kloppenheim_06', envIntensity: 1.0, grade: { tint: [1.0, 1.01, 0.99], contrast: 1.02, saturation: 1.04, vignette: 0.07, bloomScale: 0.6 } },
-  downtown: { hdri: 'cannon', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.03, saturation: 1.01, vignette: 0.08, bloomScale: 0.75 } },
+  oasis: { hdri: 'day', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.98], contrast: 1.02, saturation: 1.03, vignette: 0.08, bloomScale: 0.7 } },
+  citadel: { hdri: 'winter', envIntensity: 1.0, grade: { tint: [0.98, 1.0, 1.02], contrast: 1.02, saturation: 1.0, vignette: 0.07, bloomScale: 0.65 } },
+  valley: { hdri: 'field', envIntensity: 1.0, grade: { tint: [1.0, 1.01, 0.99], contrast: 1.02, saturation: 1.04, vignette: 0.07, bloomScale: 0.6 } },
+  downtown: { hdri: 'day', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.03, saturation: 1.01, vignette: 0.08, bloomScale: 0.75 } },
   railyard: {
-    hdri: 'twilight_sunset',
+    hdri: 'sunset',
     envIntensity: 0.95,
     grade: { tint: [0.97, 0.99, 1.03], contrast: 1.03, saturation: 1.02, vignette: 0.10, bloomScale: 0.9 },
   },
@@ -202,6 +202,12 @@ function zombify(s: TacticalSoldier) {
     if (!m.isMesh) return;
     const mats = (Array.isArray(m.material) ? m.material : [m.material]).map(mt => {
       const c = (mt as THREE.MeshStandardMaterial).clone();
+      if ((m as unknown as THREE.SkinnedMesh).isSkinnedMesh) {
+        if (mt.name === 'skin') c.color.setRGB(0.42, 0.56, 0.34);
+        else if (mt.name === 'cloth') c.color.setRGB(0.55, 0.5, 0.42);
+        else c.color.multiplyScalar(0.7);
+        return c;
+      }
       if (c.color) c.color.multiply(c.map ? skin : new THREE.Color(1, 1, 1)).lerp(c.map ? skin : rag, c.map ? 0.25 : 0.55);
       return c;
     });
@@ -211,8 +217,9 @@ function zombify(s: TacticalSoldier) {
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff3020 });
   const head = s.joints.headPivot;
   for (const dx of [-0.07, 0.07]) {
-    const e = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 4), eyeMat);
-    e.position.set(dx, 0.08, 0.13);
+    const human = s.root.getObjectByProperty('isSkinnedMesh', true) !== undefined;
+    const e = new THREE.Mesh(new THREE.SphereGeometry(human ? 0.0135 : 0.025, 8, 6), eyeMat);
+    if (human) e.position.set(Math.sign(dx) * 0.032, 0.094, 0.121); else e.position.set(dx, 0.08, 0.13);
     head?.add(e);
   }
 }
@@ -337,7 +344,7 @@ export class MapManager {
     const profile = MAP_VISUAL_PROFILES[mapId] ?? MAP_VISUAL_PROFILES.dustline;
 
     e.scene.background = makeSkyTexture(a?.sky);
-    e.setMapEnvironment(profile.hdri, a?.sky, profile.envIntensity);
+    e.setMapEnvironment(profile.hdri, a?.sky, profile.envIntensity, a?.sun?.pos ?? [32, 54, 24]);
     e.setColorGrade(profile.grade);
 
     e.sun.color.setHex(a?.sun?.color ?? 0xfff0d4);
@@ -348,7 +355,7 @@ export class MapManager {
 
     e.hemi.color.setHex(a?.hemi?.sky ?? 0xbcdbff);
     e.hemi.groundColor.setHex(a?.hemi?.ground ?? 0x9e774d);
-    e.hemi.intensity = a?.hemi?.intensity ?? 0.78;
+    e.hemi.intensity = (a?.hemi?.intensity ?? 0.78) * 0.55; // the photo sky already gives most of the fill light
     e.renderer.toneMappingExposure = a?.exposure ?? 1.05;
   }
 
@@ -603,7 +610,13 @@ export class MapManager {
     if (!hits.length) return null;
     const h = hits[0];
     const ud = h.object.userData as { target: BotTarget; hitZone: HitZone };
-    return { target: ud.target, zone: ud.hitZone, point: h.point, distance: h.distance };
+    // Arms holding the rifle cover the chest: a shot that carries on into the torso or head counts as that
+    let zone = ud.hitZone;
+    if (zone === 'limb') {
+      const behind = hits.find(o => o.object.userData.target === ud.target && o.object.userData.hitZone !== 'limb' && o.distance - h.distance < 0.7);
+      if (behind) zone = behind.object.userData.hitZone as HitZone;
+    }
+    return { target: ud.target, zone, point: h.point, distance: h.distance };
   }
 
   damageTarget(target: BotTarget, dmg: number, hitDir?: THREE.Vector3, headshot = false) {

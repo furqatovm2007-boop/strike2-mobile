@@ -27,12 +27,11 @@ function portrait(renderer: THREE.WebGLRenderer, env: THREE.Texture | null, team
   s.update(0.016, 0);
   scene.add(s.root);
   const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 20);
-  // Frame from the top of the head down to the belt, whatever the soldier's height
+  // Head and chest, whatever the soldier's height
   s.root.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(s.root);
-  const top = box.max.y, h = top - box.min.y;
-  cam.position.set(0.4, top - h * 0.25, h * 1.35);
-  cam.lookAt(0, top - h * 0.36, 0);
+  const hy = s.joints.headPivot.getWorldPosition(new THREE.Vector3()).y;
+  cam.position.set(0.35, hy + 0.05, 2.15);
+  cam.lookAt(0, hy - 0.14, 0);
   const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4 });
   rt.texture.colorSpace = THREE.SRGBColorSpace;
   const prevShadow = renderer.shadowMap.enabled;

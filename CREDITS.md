@@ -60,7 +60,11 @@ CC BY 4.0 and CC BY-SA 4.0 require these credits to stay visible to players (for
 ## Code libraries
 - **PeerJS** (online play) — MIT licence, https://github.com/peers/peerjs
 
-## Environment HDRIs & PBR Textures (CC0)
-- **HDRIs** (`public/hdri/*.hdr`) — **Poly Haven** (https://polyhaven.com/hdris), **CC0 1.0 Universal**: `goegap`, `cannon`, `ferndale_studio_01`, `snowy_field`, `kloppenheim_06`, `twilight_sunset`.
-- **PBR Surface Textures** (`public/textures/*`) — **Poly Haven** (https://polyhaven.com/textures) & **ambientCG** (https://ambientcg.com), **CC0 1.0 Universal**: `plaster_stone_wall_02`, `concrete_wall_008`, `rusty_corrugated_iron`, `snow_02`, `square_tiles_03`, `wood_planks`, `Ground054`, `PaintedPlaster001`, `Bricks053`, `Asphalt026C`.
-- **Optional rigged soldier model** (`public/models/soldier.glb`) — **Quaternius** (https://quaternius.com/packs/ultimatemodularcharacters.html), **CC0 1.0 Universal** (when installed manually; otherwise falls back to `BlockySoldier`).
+## Realistic textures, skies and soldiers (all CC0 1.0)
+- **Surface textures** (`public/textures/*`) — photo-scanned sets by **Poly Haven** (https://polyhaven.com) and **ambientCG**
+  (https://ambientcg.com), taken from the npm packages `com.mavrodiev.asset-library` and `fitout-assets`.
+- **Skies** (`public/hdri/*`) — **HDRI Haven / Poly Haven**, taken from the npm package `aframe-enviropacks`.
+- **Human body, clothes and boots** (`public/models/soldier_human.glb`, `public/models/soldier/*`) — **MakeHuman** CC0 data, taken from
+  the npm package `ara3d-data`. Posed, simplified and repainted; vest, pouches, helmets and other gear were made for this game.
+- Everything was resized, recoloured and packed by the scripts in `tools/realism/`.
+- The third-person rifles (`ak47_tp.glb`, `m4a1s_tp.glb`) are lighter versions of the AK-47 and M4A1-S models credited above.

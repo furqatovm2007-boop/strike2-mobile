@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { applyWorldWeathering, registerMaterialForKTX2Upgrade } from './MaterialLibrary';
+import { applyWorldWeathering, registerMaterialForKTX2Upgrade, isWorldMapped } from './MaterialLibrary';
 
 /**
  * Procedural PBR Texture & HDRI Environment Pipeline.
@@ -563,8 +563,10 @@ export function texturedMaterial(
   tile = 2,
   extra: Partial<THREE.MeshStandardMaterialParameters> = {},
 ) {
-  const rx = Math.max(1, Math.round((w / tile) * 2) / 2);
-  const ry = Math.max(1, Math.round((h / tile) * 2) / 2);
+  // World-mapped surfaces ignore repeat: one shared material per kind, so static walls batch together
+  const shared = isWorldMapped(kind);
+  const rx = shared ? 1 : Math.max(1, Math.round(w / tile));
+  const ry = shared ? 1 : Math.max(1, Math.round(h / tile));
   const hasExtra = Object.keys(extra).length > 0;
   const cacheKey = `${kind}_${rx}_${ry}`;
   if (!hasExtra) {

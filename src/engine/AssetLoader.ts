@@ -22,6 +22,11 @@ export const MODEL_FILES = {
   soldier_t: 'soldier_t.glb',
   /** Single shared CC0 rigged human skeleton used by all 12 agents (e.g. Quaternius/Kenney). */
   soldier: 'soldier.glb',
+  /** Realistic human body, clothes and gear pieces (tools/realism). */
+  soldier_human: 'soldier_human.glb',
+  /** Simplified rifles for other soldiers' hands. */
+  ak47_tp: 'ak47_tp.glb',
+  m4a1s_tp: 'm4a1s_tp.glb',
   /** Blocky character (head mesh + face UVs); bodies and outfits are built in code. */
   soldier_noob: 'soldier_noob.glb',
   ...(Object.fromEntries(FP_WEAPONS.map(w => [`${w}_fp`, `${w}_fp.glb`])) as Record<FpKey, string>),

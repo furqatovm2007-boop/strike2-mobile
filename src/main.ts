@@ -24,6 +24,7 @@ import { PauseMenu } from './ui/PauseMenu';
 import { SettingsMenu } from './ui/SettingsMenu';
 import { LoadoutMenu, type Loadout } from './ui/LoadoutMenu';
 import { AGENTS } from './characters/BlockySoldier';
+import { preloadSoldierTextures } from './characters/HumanSoldier';
 import { createTacticalSoldier } from './characters/ProceduralSoldier';
 import { online } from './net/Online';
 import { OnlineGame } from './net/OnlineGame';
@@ -582,10 +583,13 @@ enterMenuMode();
 AssetLoader.useRenderer(engine.renderer);
 // Only the characters + the chosen loadout load up front; every other weapon streams in when first given
 applyLoadout();
-const startupKeys = (['soldier_ct', 'soldier_t', 'soldier_noob'] as ModelKey[]).concat(
+const startupKeys = (['soldier_ct', 'soldier_t', 'soldier_human', 'ak47_tp', 'm4a1s_tp'] as ModelKey[]).concat(
   [currentLoadout().primary, currentLoadout().secondary, ...KIT].map(w => WEAPON_FP_MODEL_KEY[w]),
 );
-AssetLoader.preloadAll((done, total) => home.setProgress(total ? done / total : 1), startupKeys).then(() => {
+Promise.all([
+  AssetLoader.preloadAll((done, total) => home.setProgress(total ? done / total : 1), startupKeys),
+  preloadSoldierTextures(),
+]).then(() => {
   viewmodel.rebuildRigs();
   mapMgr.respawnAllBots();
   placeShowcase();

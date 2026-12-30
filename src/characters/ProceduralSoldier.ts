@@ -35,7 +35,7 @@ export interface TacticalSoldier {
   update: (dt: number, time?: number) => void;
 }
 
-function makeMuzzleFlashGroup(): THREE.Group {
+export function makeMuzzleFlashGroup(): THREE.Group {
   const grp = new THREE.Group();
   const outerMat = new THREE.MeshBasicMaterial({
     color: 0xff9426,
@@ -557,12 +557,14 @@ function buildClassicBody(
   return { joints, leftLeg, rightLeg, rifleObj, pelvisY: 0.88, weaponRest: [-0.07, 0.26, 0.26], applyWeaponStance };
 }
 
-/** Registered by BlockySoldier.ts (legacy fallback) and RealisticSoldier.ts (default). */
-let blockyBuilder: ((team: 'ct' | 't', variant: number, root: THREE.Group, tagHit: (m: THREE.Mesh, z: HitZone) => THREE.Mesh) => SoldierBody) | null = null;
-export function registerBlockyBuilder(fn: NonNullable<typeof blockyBuilder>) { blockyBuilder = fn; }
+type BodyBuilder = (team: 'ct' | 't', variant: number, root: THREE.Group, tagHit: (m: THREE.Mesh, z: HitZone) => THREE.Mesh) => SoldierBody;
+/** Registered by BlockySoldier.ts: used only when the realistic model is missing. */
+let blockyBuilder: BodyBuilder | null = null;
+export function registerBlockyBuilder(fn: BodyBuilder) { blockyBuilder = fn; }
 
-/** Kept for API compatibility; shared rigged `soldier.glb` and `BlockySoldier` are preferred. */
-export function registerRealisticBuilder(_fn: NonNullable<typeof blockyBuilder>) { /* no-op */ }
+/** Registered by HumanSoldier.ts: realistic human soldiers (default). */
+let humanBuilder: BodyBuilder | null = null;
+export function registerHumanBuilder(fn: BodyBuilder) { humanBuilder = fn; }
 
 export function createTacticalSoldier(team: 'ct' | 't', variant = 0): TacticalSoldier {
   const root = new THREE.Group();
@@ -714,8 +716,10 @@ export function createTacticalSoldier(team: 'ct' | 't', variant = 0): TacticalSo
     return glbSoldier;
   }
 
-  // 2. Fallback when no rigged GLB is present: classic BlockySoldier (preferred over thin boxes)
-  const B = (blockyBuilder && AssetLoader.getCached('soldier_noob'))
+  // 2. Realistic human; blocky soldier or plain boxes if its model could not load
+  const B = (humanBuilder && AssetLoader.getCached('soldier_human'))
+    ? humanBuilder(team, variant, root, tagHit)
+    : (blockyBuilder && AssetLoader.getCached('soldier_noob'))
     ? blockyBuilder(team, variant, root, tagHit)
     : buildClassicBody(team, variant, root, tagHit);
   const { joints, leftLeg, rightLeg, rifleObj, applyWeaponStance } = B;

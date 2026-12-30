@@ -2,7 +2,7 @@
  * - Page (HTML): network first, cached copy when offline, so updates arrive straight away.
  * - Built files, models, textures, sounds: cache first (built file names change on every update).
  */
-const CACHE = 's2-cache-v1';
+const CACHE = 's2-cache-v2';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {

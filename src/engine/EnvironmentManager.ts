@@ -82,6 +82,24 @@ export class EnvironmentManager {
     return task;
   }
 
+  private readonly skies = new Map<string, Promise<THREE.Texture | null>>();
+  private skyRequest = 0;
+
+  /** Swaps in the real sky photo that belongs to an HDRI (the drawn sky shows until it arrives). */
+  loadSkyPhoto(id: string, onReady: (tex: THREE.Texture) => void) {
+    const req = ++this.skyRequest;
+    let p = this.skies.get(id);
+    if (!p) {
+      p = new THREE.TextureLoader().loadAsync(`./hdri/${id}_sky.webp`).then(t => {
+        t.mapping = THREE.EquirectangularReflectionMapping;
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t as THREE.Texture;
+      }).catch(() => { this.skies.delete(id); return null; });
+      this.skies.set(id, p);
+    }
+    void p.then(t => { if (t && req === this.skyRequest) onReady(t); });
+  }
+
   /**
    * Immediately applies a cached HDRI or map-matched procedural fallback, then
    * upgrades `scene.environment` and `viewScene.environment` asynchronously

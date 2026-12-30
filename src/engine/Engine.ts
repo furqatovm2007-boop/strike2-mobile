@@ -5,6 +5,12 @@ import { initMaterialLibrary, setWeatheringEnabled } from '../textures/MaterialL
 import { EnvironmentManager } from './EnvironmentManager';
 import { PostFX, DEFAULT_GRADE, type ColorGradePreset } from './PostFX';
 
+/** Direction of the sun in each bundled sky photo (radians around Y, from its horizontal position). */
+const HDRI_SUN_AZIMUTH: Record<string, number> = {
+  day: (0.595 - 0.5) * Math.PI * 2, sunset: (0.666 - 0.5) * Math.PI * 2,
+  winter: (0.603 - 0.5) * Math.PI * 2, field: (0.6 - 0.5) * Math.PI * 2,
+};
+
 export type UpdateFn = (dt: number, time: number) => void;
 
 /**
@@ -103,7 +109,16 @@ export class Engine {
   }
 
   /** Loads and applies a map's HDRI environment map (with instant procedural fallback). */
-  setMapEnvironment(hdriId: string, sky?: SkyStyle, envIntensity = 1.0) {
+  setMapEnvironment(hdriId: string, sky?: SkyStyle, envIntensity = 1.0, sunPos?: [number, number, number]) {
+    // Turn the photo sky so its sun stands where this map's sunlight comes from
+    const az = HDRI_SUN_AZIMUTH[hdriId];
+    const rotY = az !== undefined && sunPos ? az - Math.atan2(sunPos[2], sunPos[0]) : 0;
+    this.scene.environmentRotation.y = this.viewScene.environmentRotation.y = rotY;
+    this.scene.backgroundRotation.y = 0;
+    this.envMgr.loadSkyPhoto(hdriId, tex => {
+      this.scene.background = tex;
+      this.scene.backgroundRotation.y = rotY;
+    });
     this.baseEnvIntensity = envIntensity;
     this.syncEnvironmentIntensity();
     this.envMgr.applyForMap(hdriId, sky, envTex => {

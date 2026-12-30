@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { firCrown, leafCrown, palmCrown } from './Foliage';
 import { PhysicsWorld } from '../engine/Physics';
 import type { TextureKind } from '../textures/ProceduralTextures';
 import { MapBuilder, type BotRoute, type BuiltMap, type MapMeta, type PreviewRect, type SpawnPoint, type ZoneRect } from './MapBuilder';
@@ -287,8 +288,14 @@ function glowTexture() {
   glowTex = new THREE.CanvasTexture(c);
   return glowTex;
 }
-const mat = (color: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
-  new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0.1, ...extra });
+const matCache = new Map<string, THREE.MeshStandardMaterial>();
+/** Plain material, shared between equal requests so the static batcher can merge the parts. */
+const mat = (color: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => {
+  const key = color + JSON.stringify(extra);
+  let m = matCache.get(key);
+  if (!m) matCache.set(key, m = new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0.1, ...extra }));
+  return m;
+};
 const DARK_METAL = mat(0x2b3036, { metalness: 0.7, roughness: 0.45 });
 
 function glow(b: MapBuilder, x: number, y: number, z: number, color: number, size: number) {
@@ -310,19 +317,18 @@ function lamp(b: MapBuilder, x: number, z: number, h = 5, color = 0xffd9a0, coll
   pool.rotation.x = -Math.PI / 2; pool.position.set(x + 0.78, 0.03, z); b.group.add(pool);
 }
 
+/** Solid but unseen: the visible trunk is thinner than its collider. */
+function trunkCollider(b: MapBuilder, x: number, z: number) {
+  b.physics.addBox(new THREE.Vector3(x, 1.2, z), new THREE.Vector3(0.45, 2.4, 0.45), 'wood', 'cover');
+}
+
 /** Snow-dusted pine; `collide` adds a trunk collider when it stands inside the play area. */
 function pine(b: MapBuilder, x: number, z: number, h = 6, collide = false) {
-  if (collide) b.block(x, 1, z, 0.6, 2, 0.6, 'planks', 'wood', 'cover');
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, h * 0.3, 7), mat(0x4a3221));
-  trunk.position.set(x, h * 0.15, z); b.group.add(trunk);
-  const green = mat(0x1f4a35, { roughness: 0.9 }), white = mat(0xf1f6fb, { roughness: 0.7 });
-  for (let i = 0; i < 3; i++) {
-    const r = h * (0.32 - i * 0.07), y = h * (0.35 + i * 0.2);
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h * 0.36, 9), green);
-    cone.position.set(x, y, z); cone.castShadow = true; b.group.add(cone);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.72, h * 0.16, 9), white);
-    cap.position.set(x, y + h * 0.1, z); b.group.add(cap);
-  }
+  if (collide) trunkCollider(b, x, z);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.22, h * 0.94, 8), mat(0x4a3a2c, { roughness: 0.95 }));
+  trunk.position.set(x, h * 0.47, z); b.group.add(trunk);
+  const crown = firCrown(h, true, Math.round(x * 7 + z * 13 + 5000));
+  crown.position.set(x, 0, z); b.group.add(crown);
 }
 
 /** Gantry crane towering over the yard (decoration, outside the walls). */
@@ -651,32 +657,24 @@ export const buildRailyard = (p: PhysicsWorld) => build(RAILYARD, p);
 
 /** Palm tree: curved trunk + fronds. `collide` gives the trunk a collider inside the play area. */
 function palm(b: MapBuilder, x: number, z: number, h = 6, collide = true) {
-  if (collide) b.block(x, 1.2, z, 0.5, 2.4, 0.5, 'planks', 'wood', 'cover');
-  const bark = mat(0x7a5a3a, { roughness: 0.95 }), leaf = mat(0x3f7a2e, { roughness: 0.85, side: THREE.DoubleSide });
+  if (collide) trunkCollider(b, x, z);
+  const bark = mat(0x7a5a3a, { roughness: 0.95 });
   const lean = 0.25;
   for (let i = 0; i < 6; i++) {
     const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.17 - i * 0.012, 0.2 - i * 0.012, h / 6 + 0.05, 7), bark);
     seg.position.set(x + Math.sin(i / 6 * lean * 4) * 0.25 * i / 6, h / 12 + i * h / 6, z); b.group.add(seg);
   }
-  const tx = x + 0.25, ty = h;
-  for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * Math.PI * 2;
-    const frond = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 2.8), leaf);
-    frond.position.set(tx + Math.cos(a) * 1.2, ty - 0.35, z + Math.sin(a) * 1.2);
-    frond.rotation.set(-Math.PI / 2 + 0.55, 0, 0); frond.rotation.y = -a + Math.PI / 2; frond.rotation.order = 'YXZ';
-    b.group.add(frond);
-  }
+  const crown = palmCrown(Math.round(x * 7 + z * 13 + 5000));
+  crown.position.set(x + 0.2, h - 0.1, z); b.group.add(crown);
 }
 
 /** Leafy tree for the green valley. */
 function tree(b: MapBuilder, x: number, z: number, h = 6, collide = false) {
-  if (collide) b.block(x, 1.1, z, 0.6, 2.2, 0.6, 'planks', 'wood', 'cover');
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, h * 0.45, 7), mat(0x5a4030));
-  trunk.position.set(x, h * 0.22, z); b.group.add(trunk);
-  const leaves = mat(0x3b6e2a, { roughness: 0.9 });
-  for (const [dx, dy, dz, r] of [[0, 0.62, 0, 0.32], [0.35, 0.52, 0.2, 0.24], [-0.3, 0.55, -0.2, 0.25], [0.05, 0.78, -0.1, 0.22]]) {
-    const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(h * r, 1), leaves);
-    ball.position.set(x + dx * h * 0.4, h * dy, z + dz * h * 0.4); ball.castShadow = true; b.group.add(ball);
+  if (collide) trunkCollider(b, x, z);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.24, h * 0.66, 8), mat(0x55473a, { roughness: 0.95 }));
+  trunk.position.set(x, h * 0.33, z); b.group.add(trunk);
+  for (const [dx, dy, dz, r] of [[0, 0.64, 0, 0.27], [0.4, 0.54, 0.2, 0.19], [-0.38, 0.56, -0.22, 0.2], [0.05, 0.82, -0.1, 0.18]]) {
+    b.group.add(leafCrown(x + dx * h * 0.4, h * dy, z + dz * h * 0.4, h * r));
   }
 }
 
@@ -684,46 +682,76 @@ function tree(b: MapBuilder, x: number, z: number, h = 6, collide = false) {
 function car(b: MapBuilder, x: number, z: number, along: 'x' | 'z', color: number) {
   const L = 4.2, Wd = 1.8;
   const w = along === 'x' ? L : Wd, d = along === 'x' ? Wd : L;
-  b.block(x, 0.7, z, w, 1.4, d, 'metal', 'metal', 'cover');
-  const paint = mat(color, { metalness: 0.6, roughness: 0.35 });
+  b.physics.addBox(new THREE.Vector3(x, 0.7, z), new THREE.Vector3(w, 1.4, d), 'metal', 'cover');
+  const paint = mat(color, { metalness: 0.35, roughness: 0.28 });
+  const glass = mat(0x10161d, { metalness: 0.9, roughness: 0.06 }), chrome = mat(0xb8bec6, { metalness: 0.9, roughness: 0.25 });
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(L + 0.02, 0.75, Wd + 0.02), paint); body.position.y = 0.62; g.add(body);
-  const cab = new THREE.Mesh(new THREE.BoxGeometry(L * 0.52, 0.6, Wd * 0.92), paint); cab.position.set(-0.2, 1.28, 0); g.add(cab);
-  const glass = mat(0x1b2633, { metalness: 0.9, roughness: 0.1 });
-  const win = new THREE.Mesh(new THREE.BoxGeometry(L * 0.5, 0.42, Wd * 0.94), glass); win.position.set(-0.2, 1.3, 0); g.add(win);
-  const wheel = new THREE.CylinderGeometry(0.36, 0.36, 0.25, 14);
-  for (const dx of [-L * 0.33, L * 0.33]) for (const dz of [-Wd / 2, Wd / 2]) {
-    const wh = new THREE.Mesh(wheel, DARK_METAL); wh.rotation.x = Math.PI / 2; wh.position.set(dx, 0.36, dz); g.add(wh);
+  // Pressed-steel shell: side outline with wheel arches, extruded with rounded edges (front = +x)
+  const outline = (pts: [number, number][], width: number, bevel: number, m: THREE.Material) => {
+    const sh = new THREE.Shape();
+    pts.forEach(([px, py], i) => (i ? sh.lineTo(px, py) : sh.moveTo(px, py)));
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: width - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3 });
+    geo.translate(0, 0, -(width - bevel * 2) / 2);
+    const me = new THREE.Mesh(geo, m); me.castShadow = me.receiveShadow = true; g.add(me);
+  };
+  const arch = (cx: number): [number, number][] => Array.from({ length: 7 }, (_, i) => { const a = Math.PI - (i / 6) * Math.PI; return [cx + Math.cos(a) * 0.42, 0.34 + Math.sin(a) * 0.42] as [number, number]; });
+  const ax = L * 0.32;
+  outline([[-2.02, 0.34], ...arch(-ax), ...arch(ax), [2.0, 0.34], [2.05, 0.62], [1.92, 0.8], [0.95, 0.92], [-1.45, 0.96], [-1.98, 0.9], [-2.06, 0.6]], Wd, 0.06, paint);
+  outline([[0.98, 0.9], [0.32, 1.38], [-0.95, 1.4], [-1.55, 0.92]], Wd * 0.86, 0.08, glass);
+  outline([[0.3, 1.37], [0.2, 1.45], [-0.85, 1.46], [-0.98, 1.39]], Wd * 0.84, 0.05, paint);
+  for (const dz of [-1, 1]) {
+    for (const px of [0.02, -0.68]) { const pil = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.5, 0.04), paint); pil.position.set(px, 1.16, dz * Wd * 0.435); pil.rotation.z = px < -0.5 ? -0.35 : 0; g.add(pil); }
+    for (const px of [-0.2, -0.95]) { const hd = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.03), chrome); hd.position.set(px, 0.8, dz * (Wd / 2 + 0.01)); g.add(hd); }
+    const mir = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.2), paint); mir.position.set(0.72, 1.0, dz * (Wd / 2 + 0.06)); g.add(mir);
   }
-  const head = mat(0xfff4d0, { emissive: 0xfff0c0, emissiveIntensity: 0.6 });
-  for (const dz of [-0.6, 0.6]) { const hl = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.3), head); hl.position.set(L / 2 + 0.01, 0.75, dz); g.add(hl); }
+  const wheel = new THREE.CylinderGeometry(0.34, 0.34, 0.22, 20), rim = new THREE.CylinderGeometry(0.2, 0.2, 0.23, 10);
+  const rubber = mat(0x141516, { roughness: 0.92 });
+  for (const dx of [-ax, ax]) for (const dz of [-Wd / 2 + 0.1, Wd / 2 - 0.1]) {
+    const wh = new THREE.Mesh(wheel, rubber); wh.rotation.x = Math.PI / 2; wh.position.set(dx, 0.34, dz); g.add(wh);
+    const ri = new THREE.Mesh(rim, chrome); ri.rotation.x = Math.PI / 2; ri.position.set(dx, 0.34, dz); g.add(ri);
+  }
+  const head = mat(0xfff4d0, { emissive: 0xfff0c0, emissiveIntensity: 0.35, roughness: 0.15 }), tail = mat(0x8a1414, { emissive: 0x4a0606, roughness: 0.2 });
+  for (const dz of [-0.62, 0.62]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.13, 0.36), head); hl.position.set(2.03, 0.68, dz); g.add(hl);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.34), tail); tl.position.set(-2.06, 0.74, dz); g.add(tl);
+  }
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.7), rubber); grille.position.set(2.08, 0.56, 0); g.add(grille);
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.11, 0.48), mat(0xe8eaec)); plate.position.set(-2.12, 0.56, 0); g.add(plate);
   g.position.set(x, 0, z); if (along === 'z') g.rotation.y = Math.PI / 2;
-  b.group.add(g);
+  // Straight into the map group, so the static batcher can merge all cars' parts
+  g.updateMatrixWorld(true);
+  for (const c of [...g.children]) { c.applyMatrix4(g.matrixWorld); b.group.add(c); }
+}
+
+/** Office-block facade for the distant skyline. */
+function towerTexture() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 512;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#8b9098'; g.fillRect(0, 0, 128, 512);
+  for (let y = 6; y < 506; y += 16) for (let x = 6; x < 120; x += 15) {
+    const v = 58 + ((x * 31 + y * 17) % 37);
+    g.fillStyle = `rgb(${v},${v + 14},${v + 28})`; g.fillRect(x, y, 11, 10);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
 }
 
 /** Rows of window panes on one face of a building (decoration only). */
-function windows(b: MapBuilder, x: number, z: number, w: number, h: number, face: '+x' | '-x' | '+z' | '-z', lit = 0.25, from = 1.6) {
+function windows(b: MapBuilder, x: number, z: number, w: number, h: number, face: '+x' | '-x' | '+z' | '-z', lit = 0.07, from = 1.6) {
   const geo = new THREE.PlaneGeometry(1.1, 1.3);
-  const dark = mat(0x1d2a38, { metalness: 0.8, roughness: 0.15 }), warm = mat(0xffd9a0, { emissive: 0xffc070, emissiveIntensity: 1.1 });
+  const dark = mat(0x7d93a8, { metalness: 0.95, roughness: 0.05, envMapIntensity: 1.1 }), warm = mat(0xd9c39a, { emissive: 0xffc070, emissiveIntensity: 0.25, roughness: 0.3 }), frame = mat(0x3c4046, { roughness: 0.6 }), frameGeo = new THREE.BoxGeometry(1.24, 1.44, 0.05);
   const cols = Math.max(1, Math.floor(w / 2.4)), rows = Math.max(1, Math.floor((h - from) / 3));
   let seed = Math.abs(Math.round(x * 13 + z * 7));
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     seed = (seed * 9301 + 49297) % 233280;
     const m = new THREE.Mesh(geo, seed / 233280 < lit ? warm : dark);
     const off = -w / 2 + (c + 0.5) * (w / cols), y = from + r * 3 + 0.8;
+    const fr = new THREE.Mesh(frameGeo, frame);
     if (face === '+x' || face === '-x') { m.position.set(x, y, z + off); m.rotation.y = face === '+x' ? Math.PI / 2 : -Math.PI / 2; }
     else { m.position.set(x + off, y, z); m.rotation.y = face === '+z' ? 0 : Math.PI; }
+    fr.position.copy(m.position); fr.quaternion.copy(m.quaternion);
+    m.translateZ(0.03); b.group.add(fr);
     b.group.add(m);
-  }
-}
-
-/** Distant hills ring around the green valley. */
-function hills(b: MapBuilder, r0: number, color = 0x4d7a3a) {
-  const m = mat(color, { roughness: 1 });
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2, r = r0 + (i % 3) * 6;
-    const hill = new THREE.Mesh(new THREE.SphereGeometry(10 + (i % 4) * 3, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), m);
-    hill.scale.y = 0.45; hill.position.set(Math.cos(a) * r, -0.5, Math.sin(a) * r); b.group.add(hill);
   }
 }
 
@@ -926,7 +954,6 @@ const VALLEY: MapSpec = {
   ],
   orbit: { r: 44, h: 26 },
   extras: b => {
-    hills(b, 52);
     for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2 + 0.1; tree(b, Math.cos(a) * 38, Math.sin(a) * 36, 6 + (i % 3) * 1.5); }
     tree(b, -6, 20, 6, true); tree(b, 8, -21, 6.5, true); tree(b, -28, -24, 6, true);
     // Barn roof ridge + windmill
@@ -1007,7 +1034,7 @@ const DOWNTOWN: MapSpec = {
       windows(b, x, z + d / 2 + 0.02, w, h, '+z');
     }
     // Skyline beyond the walls
-    const far = mat(0x7a8696, { roughness: 0.9 });
+    const far = new THREE.MeshStandardMaterial({ map: towerTexture(), roughness: 0.7 });
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2, r = 50 + (i % 3) * 6, h = 20 + ((i * 7) % 5) * 8;
       const bld = new THREE.Mesh(new THREE.BoxGeometry(10, h, 10), far); bld.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r); b.group.add(bld);

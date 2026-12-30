@@ -189,7 +189,7 @@ function cyl(rt: number, rb: number, h: number, mat: THREE.Material, x = 0, y = 
 function limbSegment(from: THREE.Vector3, to: THREE.Vector3, rFrom: number, rTo: number, mat: THREE.Material) {
   const dir = to.clone().sub(from);
   const len = Math.max(0.001, dir.length());
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTo, rFrom, len, 12), mat);
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTo, rFrom, len, 22), mat);
   mesh.position.copy(from).addScaledVector(dir, 0.5);
   mesh.quaternion.setFromUnitVectors(UP, dir.normalize());
   return mesh;
@@ -242,6 +242,15 @@ function buildDetailedHand(opts: {
   hand.position.copy(wrist);
   if (opts.handRot) hand.rotation.set(...opts.handRot);
 
+  // Real hand shape (same body data as the soldiers); the simple box hand below only stands in if it is missing
+  const real = realHand(opts.side);
+  if (real) {
+    hand.add(real);
+    g.add(limbSegment(wrist.clone().addScaledVector(armDir, -0.008), cuffEnd, 0.030, 0.035, matGloveLeather));
+    g.add(hand);
+    return { group: g, hand };
+  }
+
   // Velcro tactical wrist cuff + sculpted palm + hard-knuckle carbon armor plate
   hand.add(
     box(0.058, 0.044, 0.032, matPolymer, 0, 0, -0.005),
@@ -292,6 +301,29 @@ function buildDetailedHand(opts: {
   g.add(hand);
   return { group: g, hand };
 }
+
+const handGeo = new Map<string, THREE.BufferGeometry>();
+/** Gloved hand from the soldier model: darker leather palm and fingertips, ripstop back. */
+function realHand(side: 'left' | 'right'): THREE.Mesh | null {
+  let geo = handGeo.get(side);
+  if (!geo) {
+    const src = AssetLoader.getCached('soldier_human')?.scene.getObjectByName(side === 'left' ? 'fp_hand_l' : 'fp_hand_r') as THREE.Mesh | undefined;
+    if (!src) return null;
+    geo = src.geometry.clone();
+    geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
+    const p = geo.attributes.position, n = geo.attributes.normal, col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const palm = THREE.MathUtils.smoothstep(-n.getY(i), 0.1, 0.45), cuff = THREE.MathUtils.smoothstep(p.getZ(i), -0.022, -0.014);
+      const v = THREE.MathUtils.lerp(1, 0.55, Math.max(palm, cuff));
+      col[i * 3] = v; col[i * 3 + 1] = v; col[i * 3 + 2] = v;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    handGeo.set(side, geo);
+  }
+  matGloveReal ??= Object.assign(matGloveFabric.clone(), { vertexColors: true, color: new THREE.Color(0x3a4048) });
+  return new THREE.Mesh(geo, matGloveReal);
+}
+let matGloveReal: THREE.MeshStandardMaterial | null = null;
 
 /** Two-handed rifle grip: right hand on pistol grip, left hand cradling forend. */
 function buildRifleArms(leftForend: [number, number, number], rightGrip: [number, number, number]) {

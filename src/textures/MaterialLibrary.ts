@@ -1,53 +1,53 @@
 import * as THREE from 'three';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import type { TextureKind } from './ProceduralTextures';
+import { Settings } from '../engine/Settings';
 
 /**
  * PBR Material Library + World-Space Weathering Pipeline.
- *
- * - Lazy-loads real CC0 PBR texture sets from `/public/textures/<folder>/`:
- *     1. Prefers GPU-compressed KTX2 (`albedo.ktx2`, `normal.ktx2`, `orm.ktx2`) when present.
- *     2. Falls back cleanly to standard JPG/PNG PBR maps (`albedo.jpg`, `normal.jpg`,
- *        `roughness.jpg`, `ao.jpg`, `metalness.jpg`) produced by `npm run fetch-assets`.
- *     3. Falls back to `ProceduralTextures.ts` if a texture folder is absent.
- * - Injects lightweight world-space macro breakup, ground-contact grime, and edge wear
- *   without darkening colors or washing out painted shipping containers.
+ * - Loads the bundled CC0 photo-scan sets (`albedo/normal/orm.webp`, built by `tools/realism/build_textures.py`);
+ *   KTX2 or JPG sets still work, and `ProceduralTextures.ts` shows until a set has loaded.
+ * - Most surfaces are projected from world space, so walls of any size keep real-life brick and tile sizes.
+ * - Adds light macro variation, ground-contact grime and edge wear.
  */
 
 interface SurfaceSpec {
   /** Subfolder under `/public/textures/`. */
   folder: string;
-  /** Optional tint multiplied over the albedo (e.g. painted shipping containers). */
-  tint?: number;
-  /** Normal strength when real PBR normal map is active. */
+  /** Albedo file name when several paints share one folder (shipping containers). */
+  albedo?: string;
+  /** Metres covered by one texture tile: projected from world space, so no face is ever stretched. */
+  world?: number;
   normalScale: number;
-  /** AO intensity when AO/ORM map is active (kept modest for Three.js r188). */
   aoIntensity: number;
   /** Macro variation strength (0 = none, ~0.12 = subtle natural). */
   breakup: number;
-  /** Wall-base grime strength (0 = none, ~0.16 = light weathered). */
+  /** Wall-base grime strength. */
   grime: number;
   /** Top-edge wear / dust highlight strength. */
   edgeWear: number;
 }
 
 const SURFACE_SPECS: Record<TextureKind, SurfaceSpec> = {
-  sandstone:      { folder: 'sandstone',        normalScale: 0.95, aoIntensity: 0.65, breakup: 0.12, grime: 0.18, edgeWear: 0.10 },
-  sandFloor:      { folder: 'sand_floor',       normalScale: 0.80, aoIntensity: 0.55, breakup: 0.15, grime: 0.08, edgeWear: 0.06 },
-  concrete:       { folder: 'concrete',         normalScale: 0.90, aoIntensity: 0.68, breakup: 0.12, grime: 0.18, edgeWear: 0.10 },
-  plaster:        { folder: 'plaster',          normalScale: 0.85, aoIntensity: 0.62, breakup: 0.12, grime: 0.16, edgeWear: 0.09 },
-  brick:          { folder: 'brick',            normalScale: 1.05, aoIntensity: 0.70, breakup: 0.10, grime: 0.18, edgeWear: 0.10 },
-  crate:          { folder: 'wood_crate',       normalScale: 0.95, aoIntensity: 0.65, breakup: 0.10, grime: 0.14, edgeWear: 0.12 },
-  containerRed:   { folder: 'corrugated_metal', tint: 0xc9483b, normalScale: 0.95, aoIntensity: 0.65, breakup: 0.10, grime: 0.12, edgeWear: 0.10 },
-  containerBlue:  { folder: 'corrugated_metal', tint: 0x3b7ec2, normalScale: 0.95, aoIntensity: 0.65, breakup: 0.10, grime: 0.12, edgeWear: 0.10 },
-  containerGreen: { folder: 'corrugated_metal', tint: 0x488a5e, normalScale: 0.95, aoIntensity: 0.65, breakup: 0.10, grime: 0.12, edgeWear: 0.10 },
-  metal:          { folder: 'metal',            normalScale: 0.85, aoIntensity: 0.62, breakup: 0.10, grime: 0.14, edgeWear: 0.12 },
-  tiles:          { folder: 'tiles',            normalScale: 0.80, aoIntensity: 0.60, breakup: 0.08, grime: 0.10, edgeWear: 0.06 },
-  grass:          { folder: 'grass',            normalScale: 0.80, aoIntensity: 0.55, breakup: 0.18, grime: 0.04, edgeWear: 0.02 },
-  snow:           { folder: 'snow',             normalScale: 0.65, aoIntensity: 0.45, breakup: 0.10, grime: 0.05, edgeWear: 0.04 },
-  asphalt:        { folder: 'asphalt',          normalScale: 0.90, aoIntensity: 0.62, breakup: 0.14, grime: 0.10, edgeWear: 0.06 },
-  planks:         { folder: 'wood_planks',      normalScale: 0.95, aoIntensity: 0.65, breakup: 0.10, grime: 0.14, edgeWear: 0.10 },
+  sandstone:      { folder: 'sandstone',   world: 2.6, normalScale: 1.1, aoIntensity: 0.9, breakup: 0.14, grime: 0.30, edgeWear: 0.10 },
+  sandFloor:      { folder: 'sand_floor',  world: 3.2, normalScale: 1.0, aoIntensity: 0.9, breakup: 0.16, grime: 0.08, edgeWear: 0.0 },
+  concrete:       { folder: 'concrete',    world: 3.6, normalScale: 1.0, aoIntensity: 0.9, breakup: 0.14, grime: 0.30, edgeWear: 0.08 },
+  plaster:        { folder: 'plaster',     world: 3.4, normalScale: 1.0, aoIntensity: 0.9, breakup: 0.12, grime: 0.32, edgeWear: 0.08 },
+  brick:          { folder: 'brick',       world: 1.7, normalScale: 1.1, aoIntensity: 0.9, breakup: 0.14, grime: 0.28, edgeWear: 0.08 },
+  crate:          { folder: 'wood_crate',              normalScale: 1.0, aoIntensity: 0.9, breakup: 0.12, grime: 0.18, edgeWear: 0.06 },
+  containerRed:   { folder: 'container', albedo: 'albedo_red',   normalScale: 1.0, aoIntensity: 0.9, breakup: 0.10, grime: 0.22, edgeWear: 0.08 },
+  containerBlue:  { folder: 'container', albedo: 'albedo_blue',  normalScale: 1.0, aoIntensity: 0.9, breakup: 0.10, grime: 0.22, edgeWear: 0.08 },
+  containerGreen: { folder: 'container', albedo: 'albedo_green', normalScale: 1.0, aoIntensity: 0.9, breakup: 0.10, grime: 0.22, edgeWear: 0.08 },
+  metal:          { folder: 'metal',       world: 2.2, normalScale: 0.9, aoIntensity: 0.9, breakup: 0.12, grime: 0.18, edgeWear: 0.08 },
+  tiles:          { folder: 'tiles',       world: 2.4, normalScale: 1.0, aoIntensity: 0.9, breakup: 0.08, grime: 0.12, edgeWear: 0.0 },
+  grass:          { folder: 'grass',       world: 2.8, normalScale: 1.0, aoIntensity: 0.9, breakup: 0.22, grime: 0.04, edgeWear: 0.0 },
+  snow:           { folder: 'snow',        world: 4.0, normalScale: 1.0, aoIntensity: 0.8, breakup: 0.08, grime: 0.05, edgeWear: 0.0 },
+  asphalt:        { folder: 'asphalt',     world: 3.0, normalScale: 1.0, aoIntensity: 0.9, breakup: 0.20, grime: 0.10, edgeWear: 0.0 },
+  planks:         { folder: 'wood_planks', world: 1.8, normalScale: 1.0, aoIntensity: 0.9, breakup: 0.12, grime: 0.20, edgeWear: 0.06 },
 };
+
+/** True when a surface is projected from world space (its mesh UVs and repeat are ignored). */
+export const isWorldMapped = (kind: TextureKind) => SURFACE_SPECS[kind].world !== undefined;
 
 interface LoadedPBRSet {
   map: THREE.Texture | null;
@@ -146,12 +146,48 @@ async function fetchRasterTexture(url: string, colorSpace: THREE.ColorSpace): Pr
   }
 }
 
-function loadFolderSet(folder: string): Promise<LoadedPBRSet> {
+const setKey = (spec: SurfaceSpec) => `${spec.folder}/${spec.albedo ?? 'albedo'}`;
+const webpCache = new Map<string, Promise<THREE.Texture | null>>();
+
+/** Loads one bundled WebP map (halved on Low quality to save phone memory). Shared between paints. */
+function fetchWebp(url: string, colorSpace: THREE.ColorSpace): Promise<THREE.Texture | null> {
+  let p = webpCache.get(url);
+  if (!p) {
+    p = texLoader.loadAsync(url).then(tex => {
+      const img = tex.image as HTMLImageElement;
+      if (Settings.data.quality === 'low' && img.width > 512) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 512;
+        c.getContext('2d')!.drawImage(img, 0, 0, 512, 512);
+        tex.dispose();
+        return configureTexture(new THREE.CanvasTexture(c), colorSpace);
+      }
+      return configureTexture(tex, colorSpace);
+    }).catch(() => { webpCache.delete(url); return null; });
+    webpCache.set(url, p);
+  }
+  return p;
+}
+
+function loadFolderSet(spec: SurfaceSpec): Promise<LoadedPBRSet> {
+  const folder = setKey(spec);
   const existing = folderPromises.get(folder);
   if (existing) return existing;
 
-  const base = `./textures/${folder}`;
+  const base = `./textures/${spec.folder}`;
   const task = (async (): Promise<LoadedPBRSet> => {
+    // 0. Bundled CC0 photo-scan sets (albedo / normal / packed occlusion-roughness-metalness)
+    const [wMap, wNormal, wOrm] = await Promise.all([
+      fetchWebp(`${base}/${spec.albedo ?? 'albedo'}.webp`, THREE.SRGBColorSpace),
+      fetchWebp(`${base}/normal.webp`, THREE.NoColorSpace),
+      fetchWebp(`${base}/orm.webp`, THREE.NoColorSpace),
+    ]);
+    if (wMap) {
+      const set: LoadedPBRSet = { map: wMap, normalMap: wNormal, ormMap: wOrm, roughnessMap: null, aoMap: null, metalnessMap: null };
+      folderResolved.set(folder, set);
+      return set;
+    }
+
     // 1. Prefer GPU-compressed KTX2 texture sets
     const [kMap, kNormal, kOrm] = await Promise.all([
       fetchKTX2(`${base}/albedo.ktx2`, THREE.SRGBColorSpace),
@@ -214,10 +250,7 @@ function applySetToMaterial(kind: TextureKind, entry: TrackedMat, set: LoadedPBR
   const { mat, rx, ry } = entry;
   let changed = false;
 
-  // Painted surfaces (tinted containers) keep their own coloured albedo: multiplying a
-  // rusty photo texture by the paint colour made them almost black. They still get the
-  // real normal / roughness / AO maps for surface detail.
-  if (set.map && spec.tint === undefined) {
+  if (set.map) {
     mat.map?.dispose();
     mat.map = cloneRepeated(set.map, rx, ry);
     changed = true;
@@ -303,6 +336,27 @@ export function applyWorldWeathering(mat: THREE.MeshStandardMaterial, kind: Text
         #endif
         vS2WorldPos = (modelMatrix * s2LocalPos).xyz;
         vS2WorldNormal = normalize(mat3(modelMatrix) * s2LocalNor);
+        ${spec.world ? `
+        vec3 s2An = abs(vS2WorldNormal);
+        vec2 s2Uv = s2An.y > max(s2An.x, s2An.z) ? vec2(vS2WorldPos.x, -vS2WorldPos.z)
+          : s2An.x > s2An.z ? vec2(-sign(vS2WorldNormal.x) * vS2WorldPos.z, vS2WorldPos.y)
+          : vec2(sign(vS2WorldNormal.z) * vS2WorldPos.x, vS2WorldPos.y);
+        s2Uv *= ${(1 / spec.world).toFixed(5)};
+        #ifdef USE_MAP
+          vMapUv = s2Uv;
+        #endif
+        #ifdef USE_NORMALMAP
+          vNormalMapUv = s2Uv;
+        #endif
+        #ifdef USE_ROUGHNESSMAP
+          vRoughnessMapUv = s2Uv;
+        #endif
+        #ifdef USE_METALNESSMAP
+          vMetalnessMapUv = s2Uv;
+        #endif
+        #ifdef USE_AOMAP
+          vAoMapUv = s2Uv;
+        #endif` : ''}
         `,
       );
 
@@ -397,7 +451,7 @@ export function registerMaterialForKTX2Upgrade(
   if (!spec) return;
 
   const entry: TrackedMat = { mat, rx, ry, hasCustomColor };
-  const resolved = folderResolved.get(spec.folder);
+  const resolved = folderResolved.get(setKey(spec));
   if (resolved) {
     applySetToMaterial(kind, entry, resolved);
     return;
@@ -410,7 +464,7 @@ export function registerMaterialForKTX2Upgrade(
   }
   list.add(entry);
 
-  void loadFolderSet(spec.folder).then(set => {
+  void loadFolderSet(spec).then(set => {
     const waiting = subscribers.get(kind);
     if (!waiting) return;
     for (const item of waiting) {

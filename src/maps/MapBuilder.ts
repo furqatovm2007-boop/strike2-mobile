@@ -208,7 +208,7 @@ function getSiteDecalTexture(label: 'A' | 'B'): THREE.CanvasTexture {
 export class MapBuilder {
   readonly group = new THREE.Group();
 
-  constructor(private physics: PhysicsWorld) {}
+  constructor(readonly physics: PhysicsWorld) {}
 
   floor(w: number, d: number, tex: TextureKind, x = 0, y = 0, z = 0, tile = 3.2) {
     const mesh = new THREE.Mesh(
