@@ -16,8 +16,8 @@ function paint(kind: Kind): THREE.CanvasTexture {
   c.width = c.height = N;
   const g = c.getContext('2d')!, r = rand(kind.length * 977 + 5);
   if (kind === 'leaf') {
-    for (let i = 0; i < 520; i++) {
-      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * (N * 0.43), x = N / 2 + Math.cos(a) * d, y = N / 2 + Math.sin(a) * d, s = 6 + r() * 8;
+    for (let i = 0; i < 330; i++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * (N * 0.43), x = N / 2 + Math.cos(a) * d, y = N / 2 + Math.sin(a) * d, s = 5 + r() * 6;
       const l = 17 + r() * 20 + (1 - y / N) * 10;
       g.save(); g.translate(x, y); g.rotate(r() * 6.28);
       g.fillStyle = `hsl(${82 + r() * 24} ${32 + r() * 18}% ${l}%)`;
@@ -62,12 +62,12 @@ function material(kind: Kind) {
 }
 
 /** Leafy crown at (x, y, z), radius r. Normals point outward so the crown shades like one soft volume. */
-export function leafCrown(x: number, y: number, z: number, r: number, cards = 34): THREE.Mesh {
+export function leafCrown(x: number, y: number, z: number, r: number, cards = 46): THREE.Mesh {
   const rnd = rand(Math.round(x * 31 + z * 17 + 9999)), list: THREE.BufferGeometry[] = [];
   const o = new THREE.Object3D(), n = new THREE.Vector3();
   for (let i = 0; i < cards; i++) {
-    const s = r * (0.75 + rnd() * 0.5), g = new THREE.PlaneGeometry(s, s);
-    const u = rnd() * 2 - 1, a = i * 2.39996, q = Math.sqrt(1 - u * u), d = r * (0.45 + rnd() * 0.45);
+    const s = r * (0.7 + rnd() * 0.45), g = new THREE.PlaneGeometry(s, s);
+    const u = rnd() * 2 - 1, a = i * 2.39996, q = Math.sqrt(1 - u * u), d = r * (0.3 + rnd() * 0.62);
     o.position.set(Math.cos(a) * q * d, u * d * 0.72, Math.sin(a) * q * d);
     o.rotation.set((rnd() - 0.5) * 1.6, rnd() * 6.28, (rnd() - 0.5) * 1.2);
     o.updateMatrix(); g.applyMatrix4(o.matrix);

@@ -8,13 +8,13 @@ import { MapBuilder, type BotRoute, type BuiltMap, type MapMeta, type PreviewRec
  * Data-driven maps: every solid is listed once and drives both the 3D build and the
  * lobby / radar preview, so the two can never disagree.
  */
-interface Solid {
+export interface Solid {
   x: number; z: number; w: number; d: number; h: number;
   tex: TextureKind; y?: number;
   kind: 'wall' | 'cover' | 'container' | 'elevated';
   surface?: 'stone' | 'concrete' | 'metal' | 'wood';
 }
-interface MapSpec {
+export interface MapSpec {
   meta: Omit<MapMeta, 'previewRects' | 'previewSites' | 'previewSpawns'>;
   floor: { tex: TextureKind; tile?: number };
   perimeterTex: TextureKind; perimeterH: number;
@@ -31,14 +31,14 @@ interface MapSpec {
   extras?: (b: MapBuilder) => BuiltMap['tick'] | void;
 }
 
-const W = (x: number, z: number, w: number, d: number, h: number, tex: TextureKind, surface: Solid['surface'] = 'stone'): Solid => ({ x, z, w, d, h, tex, kind: 'wall', surface });
-const C = (x: number, z: number, s = 1.1, h = s): Solid => ({ x, z, w: s, d: s, h, tex: 'crate', kind: 'cover', surface: 'wood' });
-const L = (x: number, z: number, w: number, d: number, h: number, tex: TextureKind): Solid => ({ x, z, w, d, h, tex, kind: 'cover', surface: 'stone' });
-const route = (team: 'ct' | 't', variant: number, pts: [number, number][], speed = 3): BotRoute =>
+export const W = (x: number, z: number, w: number, d: number, h: number, tex: TextureKind, surface: Solid['surface'] = 'stone'): Solid => ({ x, z, w, d, h, tex, kind: 'wall', surface });
+export const C = (x: number, z: number, s = 1.1, h = s): Solid => ({ x, z, w: s, d: s, h, tex: 'crate', kind: 'cover', surface: 'wood' });
+export const L = (x: number, z: number, w: number, d: number, h: number, tex: TextureKind): Solid => ({ x, z, w, d, h, tex, kind: 'cover', surface: 'stone' });
+export const route = (team: 'ct' | 't', variant: number, pts: [number, number][], speed = 3): BotRoute =>
   ({ team, variant, waypoints: pts.map(([x, z], i) => ({ x, z, speed: speed + (i % 2) * 0.2, pause: 0.8 + (i % 3) * 0.4 })) });
-const sp = (x: number, z: number, team: 'ct' | 't', y = 0): SpawnPoint => ({ x, y, z, yaw: team === 'ct' ? Math.PI : 0 });
+export const sp = (x: number, z: number, team: 'ct' | 't', y = 0): SpawnPoint => ({ x, y, z, yaw: team === 'ct' ? Math.PI : 0 });
 
-function metaFor(spec: MapSpec): MapMeta {
+export function metaFor(spec: MapSpec): MapMeta {
   const previewRects: PreviewRect[] = spec.solids.map(s => ({ x: s.x, z: s.z, w: s.w, d: s.d, kind: s.kind }));
   return {
     ...spec.meta,
@@ -51,7 +51,7 @@ function metaFor(spec: MapSpec): MapMeta {
   };
 }
 
-function build(spec: MapSpec, physics: PhysicsWorld): BuiltMap {
+export function build(spec: MapSpec, physics: PhysicsWorld): BuiltMap {
   const b = new MapBuilder(physics);
   const { minX, maxX, minZ, maxZ } = spec.meta.bounds;
   const w = maxX - minX, d = maxZ - minZ, cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
@@ -290,7 +290,7 @@ function glowTexture() {
 }
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
 /** Plain material, shared between equal requests so the static batcher can merge the parts. */
-const mat = (color: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => {
+export const mat = (color: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => {
   const key = color + JSON.stringify(extra);
   let m = matCache.get(key);
   if (!m) matCache.set(key, m = new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0.1, ...extra }));
@@ -306,7 +306,7 @@ function glow(b: MapBuilder, x: number, y: number, z: number, color: number, siz
 }
 
 /** Street / yard lamp: pole + warm emissive head + glow halo + light pool on the ground. */
-function lamp(b: MapBuilder, x: number, z: number, h = 5, color = 0xffd9a0, collide = true) {
+export function lamp(b: MapBuilder, x: number, z: number, h = 5, color = 0xffd9a0, collide = true) {
   if (collide) b.block(x, h / 2, z, 0.22, h, 0.22, 'metal', 'metal', 'cover');
   else { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, h, 8), DARK_METAL); p.position.set(x, h / 2, z); b.group.add(p); }
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.12), DARK_METAL); arm.position.set(x + 0.4, h, z); b.group.add(arm);
@@ -323,7 +323,7 @@ function trunkCollider(b: MapBuilder, x: number, z: number) {
 }
 
 /** Snow-dusted pine; `collide` adds a trunk collider when it stands inside the play area. */
-function pine(b: MapBuilder, x: number, z: number, h = 6, collide = false) {
+export function pine(b: MapBuilder, x: number, z: number, h = 6, collide = false) {
   if (collide) trunkCollider(b, x, z);
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.22, h * 0.94, 8), mat(0x4a3a2c, { roughness: 0.95 }));
   trunk.position.set(x, h * 0.47, z); b.group.add(trunk);
@@ -374,7 +374,7 @@ function wagonDress(b: MapBuilder, x: number, z: number, len: number) {
 }
 
 /** Water plane with a slow shimmer (outside the walls). */
-function water(b: MapBuilder, x: number, z: number, w: number, d: number) {
+export function water(b: MapBuilder, x: number, z: number, w: number, d: number) {
   const m = new THREE.MeshStandardMaterial({ color: 0x1d4a63, roughness: 0.12, metalness: 0.6, transparent: true, opacity: 0.92 });
   const p = new THREE.Mesh(new THREE.PlaneGeometry(w, d, 1, 1), m);
   p.rotation.x = -Math.PI / 2; p.position.set(x, -0.6, z); b.group.add(p);
@@ -382,7 +382,7 @@ function water(b: MapBuilder, x: number, z: number, w: number, d: number) {
 }
 
 /** Falling snow that follows the camera (one Points draw call). */
-function snowfall(b: MapBuilder) {
+export function snowfall(b: MapBuilder) {
   const N = 900, R = 22, H = 14;
   const pos = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - 0.5) * R * 2; pos[i * 3 + 1] = Math.random() * H; pos[i * 3 + 2] = (Math.random() - 0.5) * R * 2; }
@@ -669,7 +669,7 @@ function palm(b: MapBuilder, x: number, z: number, h = 6, collide = true) {
 }
 
 /** Leafy tree for the green valley. */
-function tree(b: MapBuilder, x: number, z: number, h = 6, collide = false) {
+export function tree(b: MapBuilder, x: number, z: number, h = 6, collide = false) {
   if (collide) trunkCollider(b, x, z);
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.24, h * 0.66, 8), mat(0x55473a, { roughness: 0.95 }));
   trunk.position.set(x, h * 0.33, z); b.group.add(trunk);
@@ -679,7 +679,7 @@ function tree(b: MapBuilder, x: number, z: number, h = 6, collide = false) {
 }
 
 /** Parked car (collider + simple body, cabin, wheels, lights). */
-function car(b: MapBuilder, x: number, z: number, along: 'x' | 'z', color: number) {
+export function car(b: MapBuilder, x: number, z: number, along: 'x' | 'z', color: number) {
   const L = 4.2, Wd = 1.8;
   const w = along === 'x' ? L : Wd, d = along === 'x' ? Wd : L;
   b.physics.addBox(new THREE.Vector3(x, 0.7, z), new THREE.Vector3(w, 1.4, d), 'metal', 'cover');
@@ -737,7 +737,7 @@ function towerTexture() {
 }
 
 /** Rows of window panes on one face of a building (decoration only). */
-function windows(b: MapBuilder, x: number, z: number, w: number, h: number, face: '+x' | '-x' | '+z' | '-z', lit = 0.07, from = 1.6) {
+export function windows(b: MapBuilder, x: number, z: number, w: number, h: number, face: '+x' | '-x' | '+z' | '-z', lit = 0.07, from = 1.6) {
   const geo = new THREE.PlaneGeometry(1.1, 1.3);
   const dark = mat(0x7d93a8, { metalness: 0.95, roughness: 0.05, envMapIntensity: 1.1 }), warm = mat(0xd9c39a, { emissive: 0xffc070, emissiveIntensity: 0.25, roughness: 0.3 }), frame = mat(0x3c4046, { roughness: 0.6 }), frameGeo = new THREE.BoxGeometry(1.24, 1.44, 0.05);
   const cols = Math.max(1, Math.floor(w / 2.4)), rows = Math.max(1, Math.floor((h - from) / 3));
@@ -1027,6 +1027,15 @@ const DOWNTOWN: MapSpec = {
   extras: b => {
     car(b, -3.5, -21, 'z', 0xb3242a); car(b, 3.4, -4, 'z', 0x2457a8); car(b, -3.2, 20, 'z', 0xe0e0e0);
     car(b, 3.6, 24, 'z', 0x222222); car(b, -14, 9.5, 'x', 0xd4a017); car(b, 14, -15.5, 'x', 0x3f7d3a);
+    // Road markings: worn yellow centre line, white zebra crossings
+    const paintMat = (c: number) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, transparent: true, opacity: 0.72, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const stripe = (list: [number, number, number, number][], c: number) => {
+      const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), paintMat(c), list.length), m = new THREE.Matrix4();
+      list.forEach(([x, z, w, d], i) => im.setMatrixAt(i, m.makeScale(w, 1, d).setPosition(x, 0.012, z)));
+      im.receiveShadow = true; b.group.add(im);
+    };
+    stripe(Array.from({ length: 16 }, (_, i) => [0, -28 + i * 3.7, 0.16, 1.9]), 0xd8a92a);
+    stripe([-17.5, 25].flatMap(z => Array.from({ length: 9 }, (_, i) => [-4.8 + i * 1.2, z, 0.55, 2.4] as [number, number, number, number])), 0xe4e6e6);
     // Windows on the street-facing sides of every tower
     for (const [x, z, w, d, h] of [[-15, -24, 14, 12, 16], [15, -24, 14, 12, 18], [-15, -4, 14, 14, 20], [15, -4, 14, 14, 15], [-15, 20, 14, 12, 17], [15, 20, 14, 12, 19]] as [number, number, number, number, number][]) {
       windows(b, x + (x < 0 ? w / 2 + 0.02 : -w / 2 - 0.02), z, d, h, x < 0 ? '+x' : '-x');

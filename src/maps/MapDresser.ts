@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { leafCrown } from './Foliage';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PhysicsWorld, Collider } from '../engine/Physics';
 import type { BuiltMap, MapId } from './MapBuilder';
@@ -54,6 +55,9 @@ const BIOME_PALETTE: Record<MapId, {
   oasis:       { trim: 0xc8a878, pipe: 0x5a5550, windowGlass: 0x16222c, lampColor: 0xffd28a, lampIntensity: 2.2, shrub: 0x6b7a3a },
   citadel:     { trim: 0xc6d0da, pipe: 0x4a5562, windowGlass: 0x1b2c3d, lampColor: 0xe8f0ff, lampIntensity: 2.3, shrub: 0xd9e3ee, snow: true },
   valley:      { trim: 0x8b7a60, pipe: 0x4f4a44, windowGlass: 0x1a2630, lampColor: 0xffe0a0, lampIntensity: 2.2, shrub: 0x3f6b30 },
+  silk:        { trim: 0xa08468, pipe: 0x4f4a46, windowGlass: 0x1a2630, lampColor: 0xffd9a0, lampIntensity: 2.3, shrub: 0x5f7038 },
+  dam:         { trim: 0x929a9e, pipe: 0x3f6473, windowGlass: 0x1d2a38, lampColor: 0xe6f0ff, lampIntensity: 2.2, shrub: 0x4b6a3e },
+  lodge:       { trim: 0x8b6a48, pipe: 0x4a5562, windowGlass: 0x2c2a26, lampColor: 0xffc880, lampIntensity: 2.6, shrub: 0xd9e3ee, snow: true },
   downtown:    { trim: 0x8a9098, pipe: 0x4c535a, windowGlass: 0x1d2a38, lampColor: 0xffe2b0, lampIntensity: 2.4, shrub: 0x4b6a3e },
 };
 
@@ -342,7 +346,10 @@ export function dressAndBatchMap(built: BuiltMap, physics: PhysicsWorld) {
   });
   const bagMat = new THREE.MeshStandardMaterial({ color: 0x9b8b6d, roughness: 0.94, metalness: 0.0 });
   const debrisMat = new THREE.MeshStandardMaterial({ color: 0x6f685e, roughness: 0.92, metalness: 0.05 });
-  const shrubMat = new THREE.MeshStandardMaterial({ color: pal.shrub, roughness: pal.snow ? 0.65 : 0.92, metalness: 0.0 });
+  // Leafy bush made of the same leaf cards as the trees, tinted per map
+  const bush = leafCrown(0, 0, 0, 0.62, 16), shrubGeo = bush.geometry;
+  const shrubLeaf = (bush.material as THREE.MeshStandardMaterial).clone();
+  shrubLeaf.color.setHex(pal.shrub).multiplyScalar(pal.snow ? 1.6 : 2.4);
 
   addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), trimMat, trimMats, true, true);
   addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), frameMat, winFrameMats, false, true);
@@ -354,7 +361,7 @@ export function dressAndBatchMap(built: BuiltMap, physics: PhysicsWorld) {
   addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), lampBulbMat, lampBulbMats, false, false);
   addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), bagMat, sandbagMats, true, true);
   addInstanced(decoGroup, new THREE.BoxGeometry(1, 1, 1), debrisMat, debrisMats, false, true);
-  addInstanced(decoGroup, new THREE.DodecahedronGeometry(0.6, 0), shrubMat, shrubMats, true, true);
+  addInstanced(decoGroup, shrubGeo, shrubLeaf, shrubMats, true, true);
 
   // Batch original static map meshes first so draw calls stay minimal
   batchStaticMeshes(built.group);

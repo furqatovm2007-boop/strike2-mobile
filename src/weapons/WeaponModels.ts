@@ -195,6 +195,18 @@ function limbSegment(from: THREE.Vector3, to: THREE.Vector3, rFrom: number, rTo:
   return mesh;
 }
 
+interface Hold { at: THREE.Vector3; fingers: THREE.Vector3; palm: THREE.Vector3 }
+/** Middle of the palm skin in hand space (wrist at the origin, fingers -Z, palm down). */
+const PALM = { right: [0.002, -0.021, -0.062], left: [-0.002, -0.021, -0.066] } as const;
+
+/** First gun surface met by a ray through the model (weapon space), or null. */
+function surfaceAt(gun: THREE.Object3D, from: THREE.Vector3, dir: THREE.Vector3): THREE.Vector3 | null {
+  gun.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster(from.clone().applyMatrix4(gun.matrixWorld), dir.clone().transformDirection(gun.matrixWorld), 0, 0.6);
+  const hit = ray.intersectObject(gun, true)[0];
+  return hit ? gun.worldToLocal(hit.point.clone()) : null;
+}
+
 /**
  * Builds a detailed tactical gloved hand (palm, carbon knuckle armor,
  * 4 articulated curled fingers, 2-segment thumb, wrist strap, forearm sleeve,
@@ -207,25 +219,34 @@ function buildDetailedHand(opts: {
   handRot?: [number, number, number];
   fingerCurl?: number;
   triggerExtended?: boolean;
+  /** Holds the gun's own surface: this palm point (hand space) is put at `at`, with the hand turned to `fingers` / `palm`. */
+  hold?: Hold;
 }) {
   const isLeft = opts.side === 'left';
   const sign = isLeft ? -1 : 1;
   const g = new THREE.Group();
 
   const wrist = new THREE.Vector3(...opts.wristPos);
+  const heldRot = new THREE.Quaternion();
+  if (opts.hold) {
+    const z = opts.hold.fingers.clone().normalize().negate();
+    const y = opts.hold.palm.clone().negate(); y.addScaledVector(z, -y.dot(z)).normalize();
+    heldRot.setFromRotationMatrix(new THREE.Matrix4().makeBasis(y.clone().cross(z), y, z));
+    wrist.copy(opts.hold.at).sub(new THREE.Vector3(...PALM[opts.side]).applyQuaternion(heldRot));
+  }
   const shoulder = new THREE.Vector3(...opts.shoulderPos);
   const armDir = shoulder.clone().sub(wrist).normalize();
   const cuffEnd = wrist.clone().addScaledVector(armDir, 0.048);
 
   // Neoprene wrist + rolled combat sleeve cuff + tapered forearm extending to shoulder
   g.add(
-    limbSegment(wrist, cuffEnd, 0.028, 0.033, matSkin),
+    limbSegment(wrist, cuffEnd, 0.028, 0.033, opts.hold ? matGloveLeather : matSkin),
     limbSegment(cuffEnd.clone().addScaledVector(armDir, -0.01), cuffEnd.clone().addScaledVector(armDir, 0.035), 0.037, 0.040, matSleeveCuff),
     limbSegment(cuffEnd, shoulder, 0.038, 0.052, matSleeve),
   );
 
   // Left wrist tactical watch
-  if (isLeft) {
+  if (isLeft && !opts.hold) {
     const watchPos = wrist.clone().addScaledVector(armDir, 0.022);
     const strap = limbSegment(
       wrist.clone().addScaledVector(armDir, 0.010),
@@ -240,14 +261,18 @@ function buildDetailedHand(opts: {
   // Articulated Gloved Hand local group anchored at wrist
   const hand = new THREE.Group();
   hand.position.copy(wrist);
-  if (opts.handRot) hand.rotation.set(...opts.handRot);
+  if (opts.hold) hand.quaternion.copy(heldRot);
+  else if (opts.handRot) hand.rotation.set(...opts.handRot);
 
   // Real hand shape (same body data as the soldiers); the simple box hand below only stands in if it is missing
   const real = realHand(opts.side);
   if (real) {
     hand.add(real);
     g.add(limbSegment(wrist.clone().addScaledVector(armDir, -0.008), cuffEnd, 0.030, 0.035, matGloveLeather));
-    g.add(hand);
+    // Rounded joint, so the glove and sleeve meet without a gap at any wrist angle
+    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.0305, 16, 12), matGloveLeather);
+    joint.position.copy(wrist);
+    g.add(joint, hand);
     return { group: g, hand };
   }
 
@@ -312,6 +337,13 @@ function realHand(side: 'left' | 'right'): THREE.Mesh | null {
     geo = src.geometry.clone();
     geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
     const p = geo.attributes.position, n = geo.attributes.normal, col = new Float32Array(p.count * 3);
+    // Cut the forearm stub off at the wrist: the sleeve covers that part and has its own direction
+    const idx = geo.index!, keep: number[] = [];
+    for (let i = 0; i < idx.count; i += 3) {
+      const t = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)];
+      if (t.every(k => p.getZ(k) < 0.012)) keep.push(...t);
+    }
+    geo.setIndex(keep);
     for (let i = 0; i < p.count; i++) {
       const palm = THREE.MathUtils.smoothstep(-n.getY(i), 0.1, 0.45), cuff = THREE.MathUtils.smoothstep(p.getZ(i), -0.022, -0.014);
       const v = THREE.MathUtils.lerp(1, 0.55, Math.max(palm, cuff));
@@ -325,8 +357,21 @@ function realHand(side: 'left' | 'right'): THREE.Mesh | null {
 }
 let matGloveReal: THREE.MeshStandardMaterial | null = null;
 
-/** Two-handed rifle grip: right hand on pistol grip, left hand cradling forend. */
-function buildRifleArms(leftForend: [number, number, number], rightGrip: [number, number, number]) {
+const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+/** Right hand wrapped round the pistol grip, its palm on the right-hand side of the real model. */
+function gripHold(grip: [number, number, number], gun?: THREE.Object3D): Hold {
+  const [x, y, z] = grip;
+  let side = x + 0.015;
+  if (gun) for (const dz of [0, 0.012, -0.012]) {
+    const h = surfaceAt(gun, vec(x + 0.25, y, z + dz), vec(-1, 0, 0));
+    if (h && Math.abs(h.x - x) < 0.045) { side = h.x; break; }
+  }
+  return { at: vec(side, y, z + 0.006), fingers: vec(-0.12, -0.2, -1), palm: vec(-1, 0.05, 0.1) };
+}
+
+/** Two-handed rifle grip: right hand on pistol grip, left hand cradling the forend from below. */
+function buildRifleArms(leftForend: [number, number, number], rightGrip: [number, number, number], gun?: THREE.Object3D) {
   const g = new THREE.Group();
   const r = buildDetailedHand({
     side: 'right',
@@ -335,21 +380,30 @@ function buildRifleArms(leftForend: [number, number, number], rightGrip: [number
     handRot: [0.25, 0.08, -0.45],
     fingerCurl: 1.25,
     triggerExtended: true,
+    hold: gripHold(rightGrip, gun),
   });
+  const [lx, ly, lz] = leftForend;
+  const under = gun && surfaceAt(gun, vec(lx + 0.01, ly - 0.3, lz), vec(0, 1, 0));
   const l = buildDetailedHand({
     side: 'left',
-    wristPos: [leftForend[0] - 0.028, leftForend[1] - 0.024, leftForend[2] + 0.068],
+    wristPos: [lx - 0.028, ly - 0.024, lz + 0.068],
     shoulderPos: [-0.36, -0.26, 0.36],
-    handRot: [0.16, -0.36, 0.95], // palm rotated under forend to cradle handguard
+    handRot: [0.16, -0.36, 0.95],
     fingerCurl: 1.15,
+    hold: { at: vec(lx + 0.004, under && Math.abs(under.y - ly) < 0.08 ? under.y : ly - 0.01, lz), fingers: vec(0.62, 0.1, -0.78), palm: vec(0.35, 1, 0) },
   });
   g.add(r.group, l.group);
   return g;
 }
 
-/** Two-handed tactical Weaver pistol grip: both hands wrapped cleanly around grip. */
-function buildPistolArms(gripPos: [number, number, number]) {
+/** Two-handed pistol grip: right hand on the grip, left hand wrapped over its fingers. */
+function buildPistolArms(gripPos: [number, number, number], gun?: THREE.Object3D) {
   const g = new THREE.Group();
+  // Pistol grips are held from behind: both palms close round the back strap
+  const hold = gripHold(gripPos, gun);
+  const half = hold.at.x - gripPos[0];
+  hold.at.set(gripPos[0] + half * 0.9, gripPos[1] - 0.016, gripPos[2] + 0.02);
+  hold.fingers.set(-0.42, -0.2, -1); hold.palm.set(-1, 0.05, -0.42);
   const r = buildDetailedHand({
     side: 'right',
     wristPos: [gripPos[0] + 0.020, gripPos[1] - 0.006, gripPos[2] + 0.068],
@@ -357,6 +411,7 @@ function buildPistolArms(gripPos: [number, number, number]) {
     handRot: [0.22, 0.12, -0.52],
     fingerCurl: 1.28,
     triggerExtended: true,
+    hold,
   });
   const l = buildDetailedHand({
     side: 'left',
@@ -364,6 +419,7 @@ function buildPistolArms(gripPos: [number, number, number]) {
     shoulderPos: [-0.32, -0.26, 0.38],
     handRot: [0.20, -0.22, 0.58],
     fingerCurl: 1.22,
+    hold: { at: vec(gripPos[0] - half - 0.012, gripPos[1] - 0.024, gripPos[2] + 0.006), fingers: vec(0.4, -0.35, -1), palm: vec(1, 0.1, -0.3) },
   });
   g.add(r.group, l.group);
   return g;
@@ -584,9 +640,9 @@ export function buildWeaponRig(id: WeaponId): WeaponRig {
       const go = WEAPONS[id].gripOffset ?? [0, 0, 0];
       const g0 = v(gripR, cat === 'pistol' ? [0, -0.05, 0.05] : [0.005, -0.058, 0.08]);
       const gripPos: [number, number, number] = [g0[0] + go[0], g0[1] + go[1], g0[2] + go[2]];
-      const arms = cat === 'pistol' ? buildPistolArms(gripPos)
+      const arms = cat === 'pistol' ? buildPistolArms(gripPos, root)
         : cat === 'grenade' ? buildGrenadeArms()
-        : cat !== 'melee' ? buildRifleArms(v(handL, [-0.01, -0.014, -0.22]), gripPos)
+        : cat !== 'melee' ? buildRifleArms(v(handL, [-0.01, -0.014, -0.22]), gripPos, root)
         : null;
       if (arms) {
         arms.traverse(o => { o.userData.procArm = true; });

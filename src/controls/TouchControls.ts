@@ -450,9 +450,11 @@ export class TouchControls {
     tap('[data-act="reload"]', () => { this.input.reloadPressed = true; });
     tap('[data-act="jump"]', () => { this.input.jumpPressed = true; });
     tap('[data-act="inspect"]', () => { this.input.inspectPressed = true; });
-    tap('[data-act="crouch"]', () => {
-      this.input.crouch = !this.input.crouch;
-      this.root.querySelector('[data-act="crouch"]')?.classList.toggle('pressed', this.input.crouch);
-    });
+    tap('[data-act="crouch"]', () => this.setCrouch(!this.input.crouch));
+  }
+
+  setCrouch(on: boolean) {
+    this.input.crouch = on;
+    this.root.querySelector('[data-act="crouch"]')?.classList.toggle('pressed', on);
   }
 }

@@ -6,6 +6,7 @@ import { PhysicsWorld } from '../engine/Physics';
 import { makeSkyTexture } from '../textures/ProceduralTextures';
 import { createTacticalSoldier, type HitZone, type TacticalSoldier } from '../characters/ProceduralSoldier';
 import type { BotWaypoint, BuiltMap, GameModeId, MapId, MapMeta, SpawnPoint } from './MapBuilder';
+import { SILK_META, DAM_META, LODGE_META, buildSilk, buildDam, buildLodge } from './CompMaps';
 import { DUSTLINE_META, buildDustline } from './Dustline';
 import { MIRAGE_YARD_META, buildMirageYard } from './MirageYard';
 import { CARGO_AIM_META, buildCargoAim } from './CargoAim';
@@ -98,6 +99,9 @@ const MAP_VISUAL_PROFILES: Record<MapId, { hdri: string; envIntensity: number; g
   citadel: { hdri: 'winter', envIntensity: 1.0, grade: { tint: [0.98, 1.0, 1.02], contrast: 1.02, saturation: 1.0, vignette: 0.07, bloomScale: 0.65 } },
   valley: { hdri: 'field', envIntensity: 1.0, grade: { tint: [1.0, 1.01, 0.99], contrast: 1.02, saturation: 1.04, vignette: 0.07, bloomScale: 0.6 } },
   downtown: { hdri: 'day', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.03, saturation: 1.01, vignette: 0.08, bloomScale: 0.75 } },
+  silk: { hdri: 'day', envIntensity: 1.0, grade: { tint: [1.02, 1.0, 0.98], contrast: 1.03, saturation: 1.03, vignette: 0.08, bloomScale: 0.75 } },
+  dam: { hdri: 'field', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.02], contrast: 1.03, saturation: 1.02, vignette: 0.08, bloomScale: 0.7 } },
+  lodge: { hdri: 'winter', envIntensity: 1.0, grade: { tint: [0.99, 1.0, 1.01], contrast: 1.02, saturation: 1.03, vignette: 0.07, bloomScale: 0.65 } },
   railyard: {
     hdri: 'sunset',
     envIntensity: 0.95,
@@ -118,12 +122,18 @@ export function buildMapById(mapId: MapId, physics: PhysicsWorld): BuiltMap {
     case 'oasis': return buildOasis(physics);
     case 'citadel': return buildCitadel(physics);
     case 'valley': return buildValley(physics);
+    case 'silk': return buildSilk(physics);
+    case 'dam': return buildDam(physics);
+    case 'lodge': return buildLodge(physics);
     case 'downtown': return buildDowntown(physics);
     default: return buildDustline(physics);
   }
 }
 
 export const MAP_METAS: MapMeta[] = [
+  SILK_META,
+  DAM_META,
+  LODGE_META,
   DUSTLINE_META,
   MIRAGE_YARD_META,
   CARGO_AIM_META,

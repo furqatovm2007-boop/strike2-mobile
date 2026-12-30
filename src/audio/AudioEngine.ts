@@ -191,6 +191,13 @@ class AudioEngineImpl {
     this.tone(120, 62, 0.045, v * 0.35, 'sine');
   }
 
+  playSlide() {
+    const v = this.footstepGain;
+    this.noise(0.75, 900, 0.6, v * 0.34, 'bandpass');
+    this.noise(0.5, 2600, 0.8, v * 0.1, 'bandpass', 0.04);
+    this.tone(120, 60, 0.12, v * 0.2, 'sine');
+  }
+
   playLand(impact: number) {
     const v = this.footstepGain * (0.14 + impact * 0.25);
     this.noise(0.09, 260, 0.8, v, 'lowpass');

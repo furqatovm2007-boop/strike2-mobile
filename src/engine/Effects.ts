@@ -255,6 +255,15 @@ export class EffectsManager {
     }
   }
 
+  /** Dust kicked up at the feet while sliding. */
+  spawnDust(at: THREE.Vector3) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puffTex, color: 0xcfc2ac, transparent: true, opacity: 0.4, depthWrite: false }));
+    sprite.position.set(at.x + (Math.random() - 0.5) * 0.5, at.y + 0.12, at.z + (Math.random() - 0.5) * 0.5);
+    sprite.scale.setScalar(0.3);
+    this.scene.add(sprite);
+    this.puffs.push({ sprite, vel: new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.5, (Math.random() - 0.5) * 0.8), life: 0.55, maxLife: 0.55, startScale: 0.3, endScale: 1.3, baseOpacity: 0.4 });
+  }
+
   spawnImpact(point: THREE.Vector3, normal: THREE.Vector3, surface: string, skipDecal = false) {
     const isMetal = surface === 'metal';
     const isWood = surface === 'wood';

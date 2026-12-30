@@ -715,6 +715,11 @@ mapMgr.onBotFire = (from, to, team) => {
 // Audio & grenade callbacks
 player.onFootstep = (_surf, loud) => AudioEngine.playFootstep(loud);
 player.onLand = impact => AudioEngine.playLand(impact);
+player.onSlide = start => {
+  if (start) { AudioEngine.playSlide(); engine.punchFov(2.2); return; }
+  // Phone crouch is a toggle: stand back up by itself after a slide
+  if (!desktop.mouseMode) touch.setCrouch(false);
+};
 effects.onShellBounce = () => AudioEngine.playShellClink();
 effects.onGrenadeBounce = () => AudioEngine.playGrenadeBounce();
 effects.onFragExplode = (pos, remote) => {
@@ -862,6 +867,7 @@ viewmodel.onThrowGrenade = type => {
   onlineGame.localNade(type, origin, player.aimDirection());
 };
 
+let slideDust = 0;
 const radarBlips: RadarBlip[] = [];
 const tmpToEnemy = new THREE.Vector3();
 const tmpAimDir = new THREE.Vector3();
@@ -1045,11 +1051,16 @@ engine.onUpdate((dt, time) => {
     speedFactor: player.speedFactor,
     bobPhase: player.bobPhase,
     grounded: player.grounded,
-    crouching: player.crouchT > 0.5,
+    crouching: player.crouchT > 0.5 && !player.sliding,
+    slideT: player.slideT,
     lookDX: rawLookDX,
     lookDY: rawLookDY,
   });
 
+  if (player.sliding && player.grounded && (slideDust -= dt) <= 0) {
+    slideDust = 0.06;
+    effects.spawnDust(player.pos);
+  }
   effects.update(dt);
   mapMgr.update(dt, time, player.pos, false);
   onlineGame.update(dt);

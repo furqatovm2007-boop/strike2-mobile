@@ -11,7 +11,7 @@ import { Settings } from '../engine/Settings';
  * - Clicking a map immediately swaps the live 3D background scene
  * - Compact landscape layout tailored for 844×390 phones with zero clipping/scrolling
  */
-const NEW_MAPS: MapId[] = ['oasis', 'citadel', 'valley', 'downtown'];
+const NEW_MAPS: MapId[] = ['silk', 'dam', 'lodge'];
 
 export class MainMenu {
   readonly root: HTMLDivElement;

@@ -300,6 +300,7 @@ export class ViewmodelController {
       bobPhase: number;
       grounded: boolean;
       crouching: boolean;
+      slideT?: number;
       lookDX: number;
       lookDY: number;
     },
@@ -443,6 +444,10 @@ export class ViewmodelController {
       ry = baseRy * (1 - adsBlend * 0.8);
       rz = baseRz - this.swayX * 1.35 + this.kickRoll;
     }
+
+    // Sliding: gun canted and pulled in, unless aiming
+    const sl = (opts.slideT ?? 0) * (1 - adsBlend);
+    rz += sl * 0.22; ty -= sl * 0.018; tx -= sl * 0.03; rx += sl * 0.05;
 
     // Reset knife spin pivot before applying active knife animations
     const kp = this.currentRig?.knifePivot;

@@ -18,7 +18,8 @@ npm start        # serve dist/ with server.js
 - **Team Deathmatch**: team kill score until the match time runs out, then a results screen.
 - **Buy menu**: you spawn with a knife and your loadout pistol and $4000. For 15 s after every spawn the **BUY** button
   at the bottom of the screen (or **B**) opens and closes the shop. Kills pay $300. Bots really shoot: you can die and respawn.
-- 13 maps: Dustline, Mirage Yard, Cargo Aim, Samarkand Bazaar, Highrise Office, Pit Arena, Frost Outpost, Harbor Docks, Dusk Railyard,
+- **Slide:** press crouch while running (C / Ctrl on a keyboard); jumping out of it keeps the speed.
+- 16 maps: Silk Factory, Charvak Dam, Chimgan Lodge, Dustline, Mirage Yard, Cargo Aim, Samarkand Bazaar, Highrise Office, Pit Arena, Frost Outpost, Harbor Docks, Dusk Railyard,
   Oasis Town (desert houses), North Citadel (snowy base), Green Valley (farm and fields), Downtown (city street between tall buildings).
 - **Zombie Infection** (offline): everyone starts human; after 12 s two bots turn. A bite turns a human bot into a zombie,
   dead zombies come back at their spawn. Survive until the clock runs out (up to 5 min) to win.

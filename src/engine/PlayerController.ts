@@ -16,6 +16,8 @@ const JUMP_VEL = 6.6;
 const STAND_H = 1.8, CROUCH_H = 1.25;
 const EYE_STAND = 1.64, EYE_CROUCH = 1.12;
 const RADIUS = 0.32;
+/** Slide: crouch while running. Speed boost, then friction until it runs out. */
+const SLIDE_MIN_SPEED = 4.1, SLIDE_BOOST = 3.1, SLIDE_MAX = 9, SLIDE_TIME = 0.95, SLIDE_COOLDOWN = 0.9, EYE_SLIDE = 0.86;
 
 /**
  * First-person player: physics body, look angles, crouch/jump/sprint,
@@ -42,6 +44,14 @@ export class PlayerController {
   bobPhase = 0;
   private stepAcc = 0;
   onFootstep: ((surface: string, loud: boolean) => void) | null = null;
+  sliding = false;
+  /** 0..1 blend used by the camera and the gun pose. */
+  slideT = 0;
+  private slideLeft = 0;
+  private slideWait = 0;
+  private crouchWas = false;
+  private crouchBuffer = 0;
+  onSlide: ((start: boolean) => void) | null = null;
   onLand: ((impact: number) => void) | null = null;
 
   constructor(private physics: PhysicsWorld, private input: InputState) {}
@@ -50,9 +60,10 @@ export class PlayerController {
     this.pos.set(x, y, z);
     this.vel.set(0, 0, 0);
     this.yaw = yaw; this.pitch = 0;
+    this.sliding = false; this.slideT = 0; this.slideWait = 0; this.crouchBuffer = 0;
   }
 
-  get eyeHeight() { return THREE.MathUtils.lerp(EYE_STAND, EYE_CROUCH, this.crouchT); }
+  get eyeHeight() { return THREE.MathUtils.lerp(THREE.MathUtils.lerp(EYE_STAND, EYE_CROUCH, this.crouchT), EYE_SLIDE, this.slideT); }
 
   update(dt: number) {
     const inp = this.input;
@@ -67,6 +78,23 @@ export class PlayerController {
 
     // Crouch (with head-clearance check when standing up)
     const wantCrouch = inp.crouch;
+    // A crouch tap just before landing still starts the slide on touchdown
+    this.crouchBuffer = wantCrouch && !this.crouchWas ? 0.35 : wantCrouch ? Math.max(0, this.crouchBuffer - dt) : 0;
+    this.crouchWas = wantCrouch;
+    this.slideWait = Math.max(0, this.slideWait - dt);
+    const runSpeed = Math.hypot(this.vel.x, this.vel.z);
+    if (!this.sliding && this.crouchBuffer > 0 && this.grounded && this.slideWait <= 0 && !inp.walk && inp.moveY > 0.3
+      && runSpeed > SLIDE_MIN_SPEED * Math.min(1, this.weaponSpeed)) {
+      const k = Math.min(SLIDE_MAX, runSpeed + SLIDE_BOOST) / runSpeed;
+      this.vel.x *= k; this.vel.z *= k;
+      this.sliding = true; this.slideLeft = SLIDE_TIME; this.crouchBuffer = 0;
+      this.onSlide?.(true);
+    }
+    if (this.sliding) {
+      this.slideLeft -= dt;
+      if (this.slideLeft <= 0 || !wantCrouch || (this.slideLeft < SLIDE_TIME - 0.1 && runSpeed < 2.4)) this.endSlide();
+    }
+    this.slideT += ((this.sliding ? 1 : 0) - this.slideT) * (1 - Math.exp(-dt * 13));
     if (!wantCrouch && this.crouchT > 0) {
       const probe = this.pos.clone(); probe.y += 0.01;
       const blocked = this.physics.colliders.some(c =>
@@ -97,7 +125,16 @@ export class PlayerController {
     const wishLen = Math.hypot(wishX, wishZ);
     const targetSpeed = maxSpeed * Math.min(1, wishLen);
 
-    if (this.grounded) {
+    if (this.grounded && this.sliding) {
+      // Low friction, a little steering, and a jump that keeps the momentum
+      const k = Math.exp(-dt * 1.25);
+      this.vel.x *= k; this.vel.z *= k;
+      this.accelerate(wishX, wishZ, wishLen, 1.4, 6, dt);
+      if (inp.jumpPressed) {
+        this.vel.y = JUMP_VEL; this.grounded = false;
+        this.endSlide();
+      }
+    } else if (this.grounded) {
       // Friction
       const sp = Math.hypot(this.vel.x, this.vel.z);
       if (sp > 0) {
@@ -137,7 +174,7 @@ export class PlayerController {
     // Bob & footsteps
     const hSpeed = Math.hypot(this.vel.x, this.vel.z);
     this.speedFactor = hSpeed / RUN_SPEED;
-    if (this.grounded && hSpeed > 0.5) {
+    if (this.grounded && !this.sliding && hSpeed > 0.5) {
       this.bobPhase += hSpeed * dt * 1.9;
       this.stepAcc += hSpeed * dt;
       const stride = this.isSprinting ? 2.3 : 1.9;
@@ -155,6 +192,12 @@ export class PlayerController {
     this.punchRoll *= Math.exp(-dt * 14);
   }
 
+  private endSlide() {
+    this.sliding = false;
+    this.slideWait = SLIDE_COOLDOWN;
+    this.onSlide?.(false);
+  }
+
   private accelerate(wx: number, wz: number, wl: number, wishSpeed: number, accel: number, dt: number) {
     if (wl < 1e-4) return;
     const dx = wx / wl, dz = wz / wl;
@@ -168,10 +211,10 @@ export class PlayerController {
   /** Writes position & orientation into the world camera. */
   applyCamera(cam: THREE.PerspectiveCamera, shake = 0) {
     cam.position.set(this.pos.x, this.pos.y + this.eyeHeight, this.pos.z);
-    if (this.grounded) cam.position.y += Math.sin(this.bobPhase * 2) * 0.025 * Math.min(1, this.speedFactor);
+    if (this.grounded) cam.position.y += (1 - this.slideT) * Math.sin(this.bobPhase * 2) * 0.025 * Math.min(1, this.speedFactor);
     cam.rotation.y = this.yaw + this.punchYaw + (Math.random() - 0.5) * shake;
     cam.rotation.x = this.pitch + this.punchPitch + (Math.random() - 0.5) * shake;
-    cam.rotation.z = this.punchRoll;
+    cam.rotation.z = this.punchRoll + this.slideT * 0.055;
   }
 
   /** World-space aim direction including view punch. */

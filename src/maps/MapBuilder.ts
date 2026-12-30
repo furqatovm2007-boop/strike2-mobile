@@ -3,7 +3,7 @@ import { PhysicsWorld, type Collider } from '../engine/Physics';
 import { texturedMaterial, type TextureKind, type SkyStyle } from '../textures/ProceduralTextures';
 
 export type MapId = 'dustline' | 'mirage_yard' | 'cargo_aim' | 'bazaar' | 'office' | 'arena' | 'frost' | 'harbor' | 'railyard'
-  | 'oasis' | 'citadel' | 'valley' | 'downtown';
+  | 'oasis' | 'citadel' | 'valley' | 'downtown' | 'silk' | 'dam' | 'lodge';
 
 /** Per-map light and sky. Anything left out keeps the default sunny desert look. */
 export interface Atmosphere {
